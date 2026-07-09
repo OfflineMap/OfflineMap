@@ -10,6 +10,7 @@ import '../../core/widgets/relink_header.dart';
 import '../assistant/assistant_screen.dart';
 import 'qr_create_screen.dart';
 import 'qr_scan_screen.dart';
+import 'widgets/exchange_request_dialog.dart';
 import 'widgets/radial_wave_loader.dart';
 
 /// 동기화 방식
@@ -58,6 +59,26 @@ class _NearbyScreenState extends State<NearbyScreen> {
   void _cancelSearching() {
     _searchTimer?.cancel();
     setState(() => _phase = _NearbyPhase.idle);
+  }
+
+  /// 교환 요청 데모 흐름: 요청을 보낸 뒤 수신자 입장으로 전환해
+  /// 지도 홈 위에 요청 수신 다이얼로그(36:639)를 띄운다.
+  Future<void> _requestExchange() async {
+    // TODO: 선택한 기기에 NearbyRepository.requestConnection을 보낸다.
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    _cancelSearching();
+    navigator.popUntil((route) => route.isFirst);
+    final accepted = await ExchangeRequestDialog.show(
+      navigator.context,
+      requesterName: '이도연',
+    );
+    if (accepted == true) {
+      // TODO: 수락 시 실제 동기화(SyncManager)를 시작한다.
+      messenger.showSnackBar(
+        const SnackBar(content: Text('정보 교환을 수락했습니다')),
+      );
+    }
   }
 
   @override
@@ -268,9 +289,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
 
   Widget _buildExchangeButton() {
     return GestureDetector(
-      // TODO: 선택한 기기에 NearbyRepository.requestConnection을 보낸다.
-      // 지금은 데모 흐름으로 탐색 대기 화면으로 돌아간다.
-      onTap: _cancelSearching,
+      onTap: _requestExchange,
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 16),
