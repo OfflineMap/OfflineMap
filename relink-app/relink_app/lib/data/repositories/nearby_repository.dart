@@ -36,6 +36,8 @@ abstract class NearbyRepositoryContract {
     required String endpointId,
     required String senderDeviceId,
     required String senderName,
+    String? exchangeMode,
+    String? exchangeToken,
   });
 
   Future<void> sendExchangeResponse({
@@ -125,10 +127,14 @@ class NearbyRepository implements NearbyRepositoryContract {
     required String endpointId,
     required String senderDeviceId,
     required String senderName,
+    String? exchangeMode,
+    String? exchangeToken,
   }) => _nearbyService.sendExchangeRequest(
     endpointId: endpointId,
     senderDeviceId: senderDeviceId,
     senderName: senderName,
+    exchangeMode: exchangeMode,
+    exchangeToken: exchangeToken,
   );
 
   @override

@@ -26,8 +26,9 @@ void main() {
     expect(find.text('RE:LINK Nearby'), findsOneWidget);
     expect(find.text('Permissions'), findsOneWidget);
     expect(find.text('Nearby controls'), findsOneWidget);
-    expect(find.text('Endpoints'), findsOneWidget);
-    expect(find.text('Event log'), findsOneWidget);
+    expect(find.text('QR exchange'), findsOneWidget);
+    expect(find.text('Show QR invite'), findsOneWidget);
+    expect(find.text('Scan QR invite'), findsOneWidget);
     expect(repository.startedAdvertising, isTrue);
     expect(repository.startedDiscovery, isFalse);
     expect(find.text('Start device search'), findsOneWidget);
@@ -103,6 +104,8 @@ class FakeNearbyRepository implements NearbyRepositoryContract {
     required String endpointId,
     required String senderDeviceId,
     required String senderName,
+    String? exchangeMode,
+    String? exchangeToken,
   }) async {}
 
   @override

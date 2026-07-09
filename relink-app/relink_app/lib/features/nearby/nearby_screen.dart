@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import 'nearby_controller.dart';
 
@@ -39,6 +42,8 @@ class _NearbyScreenState extends ConsumerState<NearbyScreen> {
             _PermissionPanel(controller: controller),
             const SizedBox(height: 16),
             _ActionPanel(controller: controller),
+            const SizedBox(height: 16),
+            _QrExchangePanel(controller: controller),
             if (controller.incomingExchangeRequest != null) ...[
               const SizedBox(height: 16),
               _IncomingRequestPanel(controller: controller),
@@ -235,6 +240,172 @@ class _ActionPanel extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+class _QrExchangePanel extends StatelessWidget {
+  const _QrExchangePanel({required this.controller});
+
+  final NearbyController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final qrText = controller.activeQrInviteText;
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('QR exchange', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  onPressed: controller.isBusy
+                      ? null
+                      : controller.createQrInvite,
+                  icon: const Icon(Icons.qr_code),
+                  label: const Text('Show QR invite'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: controller.isBusy
+                      ? null
+                      : () => _scanQrInvite(context, controller),
+                  icon: const Icon(Icons.qr_code_scanner),
+                  label: const Text('Scan QR invite'),
+                ),
+              ],
+            ),
+            if (qrText != null) ...[
+              const SizedBox(height: 12),
+              Center(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: QrImageView(
+                      data: qrText,
+                      version: QrVersions.auto,
+                      size: 220,
+                      backgroundColor: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Scan this once from another phone to start QR + Nearby sync.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _scanQrInvite(
+    BuildContext context,
+    NearbyController controller,
+  ) async {
+    final status = await Permission.camera.request();
+    if (!context.mounted) {
+      return;
+    }
+    if (!status.isGranted && !status.isLimited) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Camera permission is required.')),
+      );
+      return;
+    }
+
+    final rawValue = await Navigator.of(
+      context,
+    ).push<String>(MaterialPageRoute(builder: (_) => const _QrScannerPage()));
+    if (rawValue == null || !context.mounted) {
+      return;
+    }
+
+    await controller.handleQrInviteScanned(rawValue);
+  }
+}
+
+class _QrScannerPage extends StatefulWidget {
+  const _QrScannerPage();
+
+  @override
+  State<_QrScannerPage> createState() => _QrScannerPageState();
+}
+
+class _QrScannerPageState extends State<_QrScannerPage> {
+  late final MobileScannerController _scannerController;
+  bool _handled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scannerController = MobileScannerController(
+      formats: const [BarcodeFormat.qrCode],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Scan RE:LINK QR')),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          MobileScanner(
+            controller: _scannerController,
+            onDetect: (capture) {
+              if (_handled) {
+                return;
+              }
+              for (final barcode in capture.barcodes) {
+                final rawValue = barcode.rawValue;
+                if (rawValue != null && rawValue.isNotEmpty) {
+                  _handled = true;
+                  Navigator.of(context).pop(rawValue);
+                  return;
+                }
+              }
+            },
+          ),
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: Container(
+              width: double.infinity,
+              color: Colors.black54,
+              padding: const EdgeInsets.all(16),
+              child: const Text(
+                'Point the camera at a RE:LINK QR invite.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    unawaited(_scannerController.dispose());
+    super.dispose();
   }
 }
 
