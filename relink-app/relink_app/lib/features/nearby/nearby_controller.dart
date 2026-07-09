@@ -105,9 +105,6 @@ class NearbyController extends ChangeNotifier {
   String? _pendingOutgoingExchangeEndpointId;
   String? _pendingOutgoingExchangeMode;
   String? _pendingOutgoingExchangeToken;
-
-  static const int _maxConnectRetries = 2;
-  int _connectRetriesLeft = 0;
   Timer? _qrDiscoveryTimer;
   final _survivalSyncSentEndpointIds = <String>{};
 
@@ -358,7 +355,6 @@ class NearbyController extends ChangeNotifier {
       }
 
       isConnecting = true;
-      _connectRetriesLeft = _maxConnectRetries;
       final requested = await _connectWithRetry(endpointId);
       if (!requested) {
         isConnecting = false;
@@ -368,23 +364,32 @@ class NearbyController extends ChangeNotifier {
     });
   }
 
-  /// 연결 요청 전 탐색을 멈춰 블루투스 소켓 경합을 줄이고,
-  /// 실패하면 잠시 후 한 번 더 시도한다.
+  /// 연결 요청 전 탐색·광고를 멈춰 블루투스 소켓 경합을 줄이고,
+  /// 실패하면 2초 뒤 한 번만 더 시도한다. 그래도 실패하면
+  /// 남은 소켓을 정리해 다음 시도가 깨끗하게 시작되게 한다.
   Future<bool> _connectWithRetry(String endpointId) async {
     if (isDiscovering) {
       await _repository.stopDiscovery();
       isDiscovering = false;
     }
+    if (isAdvertising) {
+      await _repository.stopAdvertising();
+      isAdvertising = false;
+    }
+
     var requested = await _repository.connect(
       deviceName: deviceName,
       endpointId: endpointId,
     );
     if (!requested) {
-      await Future<void>.delayed(const Duration(seconds: 1));
+      await Future<void>.delayed(const Duration(seconds: 2));
       requested = await _repository.connect(
         deviceName: deviceName,
         endpointId: endpointId,
       );
+    }
+    if (!requested) {
+      await _repository.stopAllEndpoints();
     }
     return requested;
   }
@@ -585,31 +590,18 @@ class NearbyController extends ChangeNotifier {
             unawaited(_sendExchangeRequestPayload(endpointId));
           }
         } else {
-          // 블루투스 소켓 경합 등으로 연결 초기화가 끊기는 경우가 있어
-          // 진행 중이던 교환 요청이면 잠시 후 재시도한다.
-          final endpointId = event.endpointId;
-          if (endpointId != null &&
-              _pendingOutgoingExchangeEndpointId == endpointId &&
-              _connectRetriesLeft > 0) {
-            _connectRetriesLeft--;
-            isConnecting = true;
-            _addLog('connection failed, retrying: $endpointId');
-            unawaited(() async {
-              await Future<void>.delayed(const Duration(seconds: 1));
-              if (_pendingOutgoingExchangeEndpointId != endpointId) return;
-              final requested = await _connectWithRetry(endpointId);
-              if (!requested) {
-                isConnecting = false;
-                exchangeStatus = NearbyExchangeStatus.failed;
-                lastError = 'Connection request failed.';
-                notifyListeners();
-              }
-            }());
-          } else {
-            exchangeStatus = NearbyExchangeStatus.failed;
-            lastError = 'Connection ${event.status?.name.toLowerCase()}';
-            _addLog(lastError!);
-          }
+          exchangeStatus = NearbyExchangeStatus.failed;
+          lastError = 'Connection ${event.status?.name.toLowerCase()}';
+          _addLog(lastError!);
+          _pendingOutgoingExchangeEndpointId = null;
+          _pendingOutgoingExchangeMode = null;
+          _pendingOutgoingExchangeToken = null;
+          // 실패한 소켓을 정리하고 다시 요청을 받을 수 있게 광고를 되살린다.
+          unawaited(() async {
+            await _repository.stopAllEndpoints();
+            isAdvertising = await _repository.startAdvertising(deviceName);
+            notifyListeners();
+          }());
         }
         break;
       case NearbyEventType.disconnected:
@@ -835,7 +827,6 @@ class NearbyController extends ChangeNotifier {
     exchangeStatus = NearbyExchangeStatus.requesting;
     notifyListeners();
 
-    _connectRetriesLeft = _maxConnectRetries;
     final requested = await _connectWithRetry(endpointId);
     if (!requested) {
       isConnecting = false;
