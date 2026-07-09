@@ -23,11 +23,16 @@ relink-app/
 ## 구현 순서
 
 1. `.agents/AGENTS.md`를 읽는다.
-2. `docs/product-spec.md`부터 `docs/demo-scenario.md`까지 지정 순서대로 읽는다.
-3. `prompts/01-read-and-plan.md`로 구현 계획을 작성한다.
-4. `prompts/02-setup-flutter-project.md`로 Flutter 프로젝트를 생성한다.
-5. 로컬 DB, 오프라인 지도, AI 룰 엔진, Nearby, 동기화 순서로 구현한다.
-6. `tests/checklist.md`와 데모 문서로 검증한다.
+2. `docs/harness-usage.md`로 하네스 사용법을 확인한다.
+3. `docs/product-spec.md`부터 `docs/demo-scenario.md`까지 지정 순서대로 읽는다.
+4. `prompts/01-read-and-plan.md`로 구현 계획을 작성한다.
+5. `prompts/02-setup-flutter-project.md`로 Flutter 프로젝트를 생성한다.
+6. 로컬 DB, 오프라인 지도, AI 룰 엔진, Nearby, 동기화 순서로 구현한다.
+7. `tests/checklist.md`와 데모 문서로 검증한다.
+
+## 하네스 사용법
+
+팀원이 AI에게 어떤 파일을 던져야 하는지, 프롬프트 01~10을 언제 쓰는지, 커밋까지 어떻게 이어가는지는 `docs/harness-usage.md`에 정리되어 있다.
 
 ## Android Studio 환경 세팅
 
