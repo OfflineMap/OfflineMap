@@ -5,6 +5,7 @@ import '../../core/widgets/app_bottom_nav.dart';
 import '../../core/theme/app_colors.dart';
 import '../assistant/assistant_screen.dart';
 import '../nearby/nearby_screen.dart';
+import 'info_register_screen.dart';
 import 'widgets/danger_map_pin.dart';
 import 'widgets/map_header.dart';
 import 'widgets/survival_info_sheet.dart';
@@ -106,25 +107,30 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   Widget _buildAddButton() {
-    return Container(
-      width: 50,
-      height: 50,
-      alignment: Alignment.center,
-      decoration: const BoxDecoration(
-        color: AppColors.primary,
-        shape: BoxShape.circle,
-        boxShadow: [
-          BoxShadow(
-            color: Color(0x4D000000),
-            offset: Offset(0, 6),
-            blurRadius: 12,
-          ),
-        ],
+    return GestureDetector(
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const InfoRegisterScreen()),
       ),
-      child: SvgPicture.asset(
-        'assets/icons/icon_plus.svg',
-        width: 24,
-        height: 24,
+      child: Container(
+        width: 50,
+        height: 50,
+        alignment: Alignment.center,
+        decoration: const BoxDecoration(
+          color: AppColors.primary,
+          shape: BoxShape.circle,
+          boxShadow: [
+            BoxShadow(
+              color: Color(0x4D000000),
+              offset: Offset(0, 6),
+              blurRadius: 12,
+            ),
+          ],
+        ),
+        child: SvgPicture.asset(
+          'assets/icons/icon_plus.svg',
+          width: 24,
+          height: 24,
+        ),
       ),
     );
   }
