@@ -168,11 +168,14 @@ class NearbyController extends ChangeNotifier {
 
   bool _didResetStaleSession = false;
 
-  /// 이전 실행이 남긴 좀비 연결이 새 연결 요청을 막을 수 있어
-  /// 첫 사용 전에 한 번 정리한다.
+  /// 이전 실행이 남긴 광고/연결이 블루투스 레벨에 살아있으면
+  /// 새 광고 등록이 실패해 연결을 받지 못하는 상태가 된다.
+  /// 첫 사용 전에 한 번 전부 정리한다.
   Future<void> _resetStaleSessionOnce() async {
     if (_didResetStaleSession) return;
     _didResetStaleSession = true;
+    await _repository.stopDiscovery();
+    await _repository.stopAdvertising();
     await _repository.stopAllEndpoints();
   }
 
@@ -249,6 +252,11 @@ class NearbyController extends ChangeNotifier {
       _survivalSyncSentEndpointIds.clear();
       exchangeStatus = NearbyExchangeStatus.searching;
 
+      // 직전 교환이 남긴 연결이 있으면 상대가 탐색 결과에 다시 잡히지 않아
+      // 초대자를 영영 찾지 못한다. 새 흐름 시작 전에 연결을 정리한다.
+      await _repository.stopAllEndpoints();
+      connectedEndpointId = null;
+
       await _startPassiveAdvertising();
       final started = await _repository.startDiscovery(deviceName);
       isDiscovering = started;
@@ -291,6 +299,10 @@ class NearbyController extends ChangeNotifier {
       pendingScannedQrInvite = null;
       _survivalSyncSentEndpointIds.clear();
       exchangeStatus = NearbyExchangeStatus.searching;
+
+      // 직전 교환이 남긴 연결이 있으면 상대가 탐색 결과에 잡히지 않는다.
+      await _repository.stopAllEndpoints();
+      connectedEndpointId = null;
 
       final advertisingStarted = isAdvertising
           ? true
@@ -885,6 +897,8 @@ class NearbyController extends ChangeNotifier {
     while (_logs.length > 80) {
       _logs.removeFirst();
     }
+    // 실기기 릴리즈 빌드에서도 logcat으로 흐름을 추적할 수 있게 남긴다.
+    debugPrint('[nearby] $message');
   }
 
   @override

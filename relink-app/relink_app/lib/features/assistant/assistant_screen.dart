@@ -3,6 +3,8 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../core/widgets/app_bottom_nav.dart';
 import '../../core/widgets/relink_header.dart';
+import '../../services/ai_rule_service.dart';
+import '../../services/disaster_rag_service.dart';
 import '../nearby/nearby_screen.dart';
 import 'widgets/chat_bubbles.dart';
 
@@ -24,20 +26,18 @@ class AssistantScreen extends StatefulWidget {
 }
 
 class _AssistantScreenState extends State<AssistantScreen> {
-  // TODO: AssistantRepository와 연결해 룰 기반 응답을 생성한다. 지금은 피그마 데모 데이터.
-  final List<ChatMessage> _messages = const [
+  final AiRuleService _aiRuleService = const AiRuleService();
+  final DisasterRagService _ragService = const DisasterRagService();
+  final ScrollController _scrollController = ScrollController();
+  final TextEditingController _inputController = TextEditingController();
+
+  final List<ChatMessage> _messages = [
     ChatMessage(
-      text: '주변에 지금 바로 갈 수 있는 무료 배급소가 있나요?',
-      isUser: true,
-      time: '오후 2:45',
-    ),
-    ChatMessage(
-      text: '현재 위치 주변에 강한 강우가 감지되었습니다. 2km 이내의 안전한 대피소를 확인했습니다. 즉시 이동을 권장합니다.',
+      text:
+          '오프라인 재난 어시스턴트입니다. 식수 부족, 식량 부족, 부상, 정전, 침수, 화재, 대피소처럼 지금 겪는 상황을 문장으로 입력해 주세요.',
       isUser: false,
     ),
   ];
-
-  final TextEditingController _inputController = TextEditingController();
 
   /// 입력 패널(입력창+네비 영역) 높이 (피그마 21:521)
   static const double _bottomPanelHeight = 195;
@@ -47,6 +47,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
 
   @override
   void dispose() {
+    _scrollController.dispose();
     _inputController.dispose();
     super.dispose();
   }
@@ -56,8 +57,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
     // 키보드가 올라오면 입력 패널을 키보드 위로 올린다.
     // 네비게이션 바는 키보드 뒤에 가려지는 것이 자연스러워 그대로 둔다.
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
-    final panelHeight =
-        keyboardInset > 0 ? _inputRowHeight + 28 + keyboardInset : _bottomPanelHeight;
+    final panelHeight = keyboardInset > 0
+        ? _inputRowHeight + 28 + keyboardInset
+        : _bottomPanelHeight;
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -72,14 +74,22 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 children: [
                   Positioned.fill(
                     child: ListView.separated(
-                      padding: EdgeInsets.fromLTRB(20, 20, 20, panelHeight + 20),
+                      controller: _scrollController,
+                      padding: EdgeInsets.fromLTRB(
+                        20,
+                        20,
+                        20,
+                        panelHeight + 20,
+                      ),
                       itemCount: _messages.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 10),
                       itemBuilder: (context, index) {
                         final message = _messages[index];
                         return message.isUser
                             ? UserMessageBubble(
-                                text: message.text, time: message.time)
+                                text: message.text,
+                                time: message.time,
+                              )
                             : AiMessageBubble(text: message.text);
                       },
                     ),
@@ -97,14 +107,15 @@ class _AssistantScreenState extends State<AssistantScreen> {
                     child: Center(
                       child: AppBottomNav(
                         activeTab: AppNavTab.assistant,
-                        onMapTap: () => Navigator.of(context)
-                            .popUntil((route) => route.isFirst),
+                        onMapTap: () => Navigator.of(
+                          context,
+                        ).popUntil((route) => route.isFirst),
                         onCenterTap: () =>
                             Navigator.of(context).pushReplacement(
-                          MaterialPageRoute(
-                            builder: (_) => const NearbyScreen(),
-                          ),
-                        ),
+                              MaterialPageRoute(
+                                builder: (_) => const NearbyScreen(),
+                              ),
+                            ),
                       ),
                     ),
                   ),
@@ -144,6 +155,11 @@ class _AssistantScreenState extends State<AssistantScreen> {
               child: Center(
                 child: TextField(
                   controller: _inputController,
+                  textInputAction: TextInputAction.send,
+                  minLines: 1,
+                  maxLines: 3,
+                  onChanged: (_) => setState(() {}),
+                  onSubmitted: (_) => _sendMessage(),
                   style: const TextStyle(
                     fontSize: 16,
                     color: Color(0xFF4C4546),
@@ -162,22 +178,63 @@ class _AssistantScreenState extends State<AssistantScreen> {
             ),
           ),
           const SizedBox(width: 10),
-          Container(
-            width: 54,
-            height: 54,
-            alignment: Alignment.center,
-            decoration: const BoxDecoration(
-              color: Color(0xFF8F8F8F),
-              shape: BoxShape.circle,
-            ),
-            child: SvgPicture.asset(
-              'assets/icons/icon_send.svg',
-              width: 24,
-              height: 24,
+          GestureDetector(
+            onTap: _sendMessage,
+            child: Container(
+              width: 54,
+              height: 54,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: _inputController.text.trim().isEmpty
+                    ? const Color(0xFF8F8F8F)
+                    : const Color(0xFF0052FF),
+                shape: BoxShape.circle,
+              ),
+              child: SvgPicture.asset(
+                'assets/icons/icon_send.svg',
+                width: 24,
+                height: 24,
+              ),
             ),
           ),
         ],
       ),
     );
+  }
+
+  void _sendMessage() {
+    final input = _inputController.text.trim();
+    if (input.isEmpty) return;
+
+    final analysis = _aiRuleService.analyze(input);
+    final result = _ragService.answer(input: input, analysis: analysis);
+
+    setState(() {
+      _messages.add(
+        ChatMessage(
+          text: input,
+          isUser: true,
+          time: _formatNow(TimeOfDay.now()),
+        ),
+      );
+      _messages.add(ChatMessage(text: result.answer, isUser: false));
+      _inputController.clear();
+    });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scrollController.hasClients) return;
+      _scrollController.animateTo(
+        _scrollController.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  String _formatNow(TimeOfDay time) {
+    final period = time.period == DayPeriod.am ? '오전' : '오후';
+    final hour = time.hourOfPeriod == 0 ? 12 : time.hourOfPeriod;
+    final minute = time.minute.toString().padLeft(2, '0');
+    return '$period $hour:$minute';
   }
 }

@@ -34,18 +34,6 @@ class _NearbyScreenState extends ConsumerState<NearbyScreen> {
   NearbySyncMode _syncMode = NearbySyncMode.bluetooth;
   _NearbyPhase _phase = _NearbyPhase.idle;
 
-  @override
-  void initState() {
-    super.initState();
-    // 화면에 들어오면 수신 대기(광고)를 시작한다. 광고를 자주 껐다 켜면
-    // endpoint ID가 바뀌어 상대가 죽은 ID로 연결을 시도하게 되므로
-    // 여기서 한 번만 켜고 유지한다.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      unawaited(ref.read(nearbyControllerProvider).checkPermissions());
-    });
-  }
-
   Future<void> _startSearching() async {
     final controller = ref.read(nearbyControllerProvider);
     final messenger = ScaffoldMessenger.of(context);
@@ -81,6 +69,12 @@ class _NearbyScreenState extends ConsumerState<NearbyScreen> {
         controller.selectEndpoint(controller.endpoints.first.id);
       }
       setState(() => _phase = _NearbyPhase.found);
+      return;
+    }
+    // 탐색 시작이 실패하면 로딩 화면에 갇히지 않게 대기 화면으로 돌린다.
+    if (_phase == _NearbyPhase.searching &&
+        controller.exchangeStatus == NearbyExchangeStatus.failed) {
+      setState(() => _phase = _NearbyPhase.idle);
       return;
     }
     if (_phase != _NearbyPhase.idle &&
@@ -292,7 +286,7 @@ class _NearbyScreenState extends ConsumerState<NearbyScreen> {
                         ),
                       ],
                       const Spacer(),
-                      _buildExchangeButton(),
+                      _buildExchangeButton(controller),
                     ],
                   ),
                 ),
@@ -304,25 +298,47 @@ class _NearbyScreenState extends ConsumerState<NearbyScreen> {
     );
   }
 
-  Widget _buildExchangeButton() {
+  Widget _buildExchangeButton(NearbyController controller) {
+    final inProgress = controller.isConnecting ||
+        controller.exchangeStatus == NearbyExchangeStatus.requesting ||
+        controller.exchangeStatus == NearbyExchangeStatus.syncing;
+
     return GestureDetector(
-      onTap: _requestExchange,
+      onTap: inProgress ? null : _requestExchange,
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 16),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: AppColors.navCenterActive,
+          color: inProgress
+              ? AppColors.navCenterActive.withValues(alpha: 0.6)
+              : AppColors.navCenterActive,
           borderRadius: BorderRadius.circular(20),
         ),
-        child: const Text(
-          '교환 요청',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w500,
-            height: 1.4,
-            color: Colors.white,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (inProgress) ...[
+              const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.5,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(width: 10),
+            ],
+            Text(
+              inProgress ? '연결 중...' : '교환 요청',
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w500,
+                height: 1.4,
+                color: Colors.white,
+              ),
+            ),
+          ],
         ),
       ),
     );

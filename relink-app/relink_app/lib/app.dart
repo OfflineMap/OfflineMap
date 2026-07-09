@@ -46,7 +46,7 @@ class _RelinkAppState extends ConsumerState<RelinkApp> {
         _showIncomingRequestDialog(controller);
       case NearbyExchangeStatus.synced:
         _messengerKey.currentState?.showSnackBar(
-          const SnackBar(content: Text('생존 정보를 동기화했습니다')),
+          const SnackBar(content: Text('정보 교환 성공! 생존 정보가 동기화되었습니다')),
         );
       case NearbyExchangeStatus.failed:
         final error = controller.lastError;
