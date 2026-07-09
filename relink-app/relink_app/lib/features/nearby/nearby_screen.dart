@@ -127,7 +127,10 @@ class _NearbyScreenState extends ConsumerState<NearbyScreen> {
                           ),
                           const SizedBox(height: 20),
                           if (_syncMode == NearbySyncMode.bluetooth)
-                            _PillButton(label: '주변 기기 탐색', onTap: _startSearching)
+                            _PillButton(
+                              label: '주변 기기 탐색',
+                              onTap: _startSearching,
+                            )
                           else
                             Row(
                               mainAxisSize: MainAxisSize.min,
@@ -169,14 +172,15 @@ class _NearbyScreenState extends ConsumerState<NearbyScreen> {
                     child: Center(
                       child: AppBottomNav(
                         activeTab: AppNavTab.nearby,
-                        onMapTap: () => Navigator.of(context)
-                            .popUntil((route) => route.isFirst),
+                        onMapTap: () => Navigator.of(
+                          context,
+                        ).popUntil((route) => route.isFirst),
                         onAssistantTap: () =>
                             Navigator.of(context).pushReplacement(
-                          MaterialPageRoute(
-                            builder: (_) => const AssistantScreen(),
-                          ),
-                        ),
+                              MaterialPageRoute(
+                                builder: (_) => const AssistantScreen(),
+                              ),
+                            ),
                       ),
                     ),
                   ),
@@ -299,7 +303,8 @@ class _NearbyScreenState extends ConsumerState<NearbyScreen> {
   }
 
   Widget _buildExchangeButton(NearbyController controller) {
-    final inProgress = controller.isConnecting ||
+    final inProgress =
+        controller.isConnecting ||
         controller.exchangeStatus == NearbyExchangeStatus.requesting ||
         controller.exchangeStatus == NearbyExchangeStatus.syncing;
 
@@ -358,8 +363,7 @@ class _NearbyScreenState extends ConsumerState<NearbyScreen> {
             iconAsset: 'assets/icons/icon_bluetooth.svg',
             label: 'BLT',
             selected: _syncMode == NearbySyncMode.bluetooth,
-            onTap: () =>
-                setState(() => _syncMode = NearbySyncMode.bluetooth),
+            onTap: () => setState(() => _syncMode = NearbySyncMode.bluetooth),
           ),
           _SyncModeItem(
             iconAsset: 'assets/icons/icon_qr.svg',
@@ -483,8 +487,7 @@ class _SyncModeItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color =
-        selected ? AppColors.primary : AppColors.toggleInactive;
+    final color = selected ? AppColors.primary : AppColors.toggleInactive;
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,

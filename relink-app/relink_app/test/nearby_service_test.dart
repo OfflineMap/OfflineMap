@@ -98,6 +98,33 @@ void main() {
     expect(decoded.exchangeResponse!.senderDeviceId, 'device-b');
   });
 
+  test('encodes and decodes SOS request payload', () {
+    final sentAt = DateTime.utc(2026, 7, 10, 10);
+    final request = SosRequestPayload(
+      requestId: 'request-1',
+      senderDeviceId: 'device-a',
+      senderName: '이도연님',
+      sentAt: sentAt,
+      message: '도움이 필요합니다.',
+      latitude: 37.1,
+      longitude: 127.2,
+    );
+
+    final decoded = decodeNearbyBytes(
+      'endpoint-a',
+      Uint8List.fromList(utf8.encode(request.encode())),
+    );
+
+    expect(decoded.error, isNull);
+    expect(decoded.sosRequest, isNotNull);
+    expect(decoded.sosRequest!.requestId, 'request-1');
+    expect(decoded.sosRequest!.senderName, '이도연님');
+    expect(decoded.sosRequest!.sentAt, sentAt);
+    expect(decoded.sosRequest!.message, '도움이 필요합니다.');
+    expect(decoded.sosRequest!.latitude, 37.1);
+    expect(decoded.sosRequest!.longitude, 127.2);
+  });
+
   test('encodes and decodes survival sync payload', () {
     final updatedAt = DateTime.utc(2026, 7, 9, 9);
     final sync = SurvivalSyncPayload(

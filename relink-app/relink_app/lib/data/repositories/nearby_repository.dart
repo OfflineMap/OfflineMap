@@ -47,6 +47,11 @@ abstract class NearbyRepositoryContract {
     required bool accepted,
   });
 
+  Future<void> sendSosRequest({
+    required String endpointId,
+    required SosRequestPayload request,
+  });
+
   Future<void> sendSurvivalSync({
     required String endpointId,
     required String senderDeviceId,
@@ -149,6 +154,12 @@ class NearbyRepository implements NearbyRepositoryContract {
     senderName: senderName,
     accepted: accepted,
   );
+
+  @override
+  Future<void> sendSosRequest({
+    required String endpointId,
+    required SosRequestPayload request,
+  }) => _nearbyService.sendSosRequest(endpointId: endpointId, request: request);
 
   @override
   Future<void> sendSurvivalSync({

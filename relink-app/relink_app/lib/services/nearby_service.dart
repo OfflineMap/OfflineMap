@@ -184,6 +184,93 @@ class ExchangeResponsePayload {
   }
 }
 
+class SosRequestPayload {
+  const SosRequestPayload({
+    required this.requestId,
+    required this.senderDeviceId,
+    required this.senderName,
+    required this.sentAt,
+    this.message,
+    this.latitude,
+    this.longitude,
+  });
+
+  static const type = 'SOS_REQUEST';
+
+  final String requestId;
+  final String senderDeviceId;
+  final String senderName;
+  final DateTime sentAt;
+  final String? message;
+  final double? latitude;
+  final double? longitude;
+
+  Map<String, Object> toJson() {
+    final json = <String, Object>{
+      'payloadType': type,
+      'requestId': requestId,
+      'senderDeviceId': senderDeviceId,
+      'senderName': senderName,
+      'sentAt': sentAt.toUtc().toIso8601String(),
+    };
+
+    final requestMessage = message;
+    final requestLatitude = latitude;
+    final requestLongitude = longitude;
+    if (requestMessage != null) {
+      json['message'] = requestMessage;
+    }
+    if (requestLatitude != null) {
+      json['latitude'] = requestLatitude;
+    }
+    if (requestLongitude != null) {
+      json['longitude'] = requestLongitude;
+    }
+
+    return json;
+  }
+
+  String encode() => jsonEncode(toJson());
+
+  factory SosRequestPayload.fromJson(Map<String, dynamic> json) {
+    final payloadType = json['payloadType'];
+    final requestId = json['requestId'];
+    final senderDeviceId = json['senderDeviceId'];
+    final senderName = json['senderName'];
+    final sentAt = json['sentAt'];
+    final message = json['message'];
+    final latitude = json['latitude'];
+    final longitude = json['longitude'];
+
+    if (payloadType != type ||
+        requestId is! String ||
+        senderDeviceId is! String ||
+        senderName is! String ||
+        sentAt is! String) {
+      throw const FormatException('invalid SOS request payload');
+    }
+    if (message != null && message is! String) {
+      throw const FormatException('invalid SOS request message');
+    }
+    if (latitude != null && latitude is! num) {
+      throw const FormatException('invalid SOS request latitude');
+    }
+    if (longitude != null && longitude is! num) {
+      throw const FormatException('invalid SOS request longitude');
+    }
+
+    return SosRequestPayload(
+      requestId: requestId,
+      senderDeviceId: senderDeviceId,
+      senderName: senderName,
+      sentAt: DateTime.parse(sentAt).toUtc(),
+      message: message,
+      latitude: latitude?.toDouble(),
+      longitude: longitude?.toDouble(),
+    );
+  }
+}
+
 class SurvivalSyncPayload {
   const SurvivalSyncPayload({
     required this.senderDeviceId,
@@ -248,6 +335,7 @@ class NearbyDecodedPayload {
     required this.hello,
     required this.exchangeRequest,
     required this.exchangeResponse,
+    required this.sosRequest,
     required this.survivalSync,
     required this.error,
   });
@@ -258,6 +346,7 @@ class NearbyDecodedPayload {
   final HelloPayload? hello;
   final ExchangeRequestPayload? exchangeRequest;
   final ExchangeResponsePayload? exchangeResponse;
+  final SosRequestPayload? sosRequest;
   final SurvivalSyncPayload? survivalSync;
   final String? error;
 
@@ -275,6 +364,7 @@ NearbyDecodedPayload decodeNearbyBytes(String endpointId, Uint8List? bytes) {
       hello: null,
       exchangeRequest: null,
       exchangeResponse: null,
+      sosRequest: null,
       survivalSync: null,
       error: 'empty payload',
     );
@@ -294,6 +384,7 @@ NearbyDecodedPayload decodeNearbyBytes(String endpointId, Uint8List? bytes) {
         hello: null,
         exchangeRequest: null,
         exchangeResponse: null,
+        sosRequest: null,
         survivalSync: null,
         error: 'payload root is not an object',
       );
@@ -303,6 +394,7 @@ NearbyDecodedPayload decodeNearbyBytes(String endpointId, Uint8List? bytes) {
     HelloPayload? hello;
     ExchangeRequestPayload? exchangeRequest;
     ExchangeResponsePayload? exchangeResponse;
+    SosRequestPayload? sosRequest;
     SurvivalSyncPayload? survivalSync;
 
     switch (decoded['payloadType']) {
@@ -314,6 +406,9 @@ NearbyDecodedPayload decodeNearbyBytes(String endpointId, Uint8List? bytes) {
         break;
       case ExchangeResponsePayload.type:
         exchangeResponse = ExchangeResponsePayload.fromJson(decoded);
+        break;
+      case SosRequestPayload.type:
+        sosRequest = SosRequestPayload.fromJson(decoded);
         break;
       case SurvivalSyncPayload.type:
         survivalSync = SurvivalSyncPayload.fromJson(decoded);
@@ -327,6 +422,7 @@ NearbyDecodedPayload decodeNearbyBytes(String endpointId, Uint8List? bytes) {
       hello: hello,
       exchangeRequest: exchangeRequest,
       exchangeResponse: exchangeResponse,
+      sosRequest: sosRequest,
       survivalSync: survivalSync,
       error: null,
     );
@@ -338,6 +434,7 @@ NearbyDecodedPayload decodeNearbyBytes(String endpointId, Uint8List? bytes) {
       hello: null,
       exchangeRequest: null,
       exchangeResponse: null,
+      sosRequest: null,
       survivalSync: null,
       error: error.message,
     );
@@ -349,6 +446,7 @@ NearbyDecodedPayload decodeNearbyBytes(String endpointId, Uint8List? bytes) {
       hello: null,
       exchangeRequest: null,
       exchangeResponse: null,
+      sosRequest: null,
       survivalSync: null,
       error: error.toString(),
     );
@@ -537,6 +635,13 @@ class NearbyService {
       accepted: accepted,
     );
     return sendText(endpointId: endpointId, text: payload.encode());
+  }
+
+  Future<void> sendSosRequest({
+    required String endpointId,
+    required SosRequestPayload request,
+  }) {
+    return sendText(endpointId: endpointId, text: request.encode());
   }
 
   Future<void> sendSurvivalSync({

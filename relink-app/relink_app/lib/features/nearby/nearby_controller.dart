@@ -12,10 +12,11 @@ import 'package:permission_handler/permission_handler.dart';
 import '../../core/permissions/nearby_permission_service.dart';
 import '../../data/local/hive_boxes.dart';
 import '../../data/local/local_survival_store.dart';
+import '../../data/models/nearby_survival_item.dart';
 import '../../data/repositories/hive_survival_info_exchange_source.dart';
 import '../../data/repositories/nearby_repository.dart';
-import '../qr/qr_invite.dart';
 import '../../services/nearby_service.dart';
+import '../qr/qr_invite.dart';
 
 final nearbyRepositoryProvider = Provider<NearbyRepositoryContract>((ref) {
   // 교환한 생존 정보가 로컬 Hive 저장소에 반영되도록 어댑터를 연결한다.
@@ -49,6 +50,8 @@ enum NearbyExchangeStatus {
   failed,
 }
 
+const noNearbyPeopleMessage = '현재 주변에 사람이 없습니다. 나중에 다시 요청해주세요.';
+
 extension NearbyExchangeStatusLabel on NearbyExchangeStatus {
   String get label {
     switch (this) {
@@ -78,12 +81,16 @@ class NearbyController extends ChangeNotifier {
   NearbyController(
     this._repository, {
     this.qrDiscoveryTimeout = const Duration(seconds: 30),
+    this.sosDiscoveryTimeout = const Duration(seconds: 5),
+    this.sosConnectionTimeout = const Duration(seconds: 10),
   }) {
     _subscription = _repository.events.listen(_handleEvent);
   }
 
   final NearbyRepositoryContract _repository;
   final Duration qrDiscoveryTimeout;
+  final Duration sosDiscoveryTimeout;
+  final Duration sosConnectionTimeout;
   late final StreamSubscription<NearbyEvent> _subscription;
   final _endpoints = <String, NearbyEndpoint>{};
   final _logs = ListQueue<String>();
@@ -91,6 +98,7 @@ class NearbyController extends ChangeNotifier {
   NearbyPermissionSnapshot? permissionSnapshot;
   NearbyExchangeStatus exchangeStatus = NearbyExchangeStatus.idle;
   ExchangeRequestPayload? incomingExchangeRequest;
+  SosRequestPayload? incomingSosRequest;
   RelinkQrInvite? activeQrInvite;
   RelinkQrInvite? pendingScannedQrInvite;
   bool isBusy = false;
@@ -106,7 +114,13 @@ class NearbyController extends ChangeNotifier {
   String? _pendingOutgoingExchangeMode;
   String? _pendingOutgoingExchangeToken;
   Timer? _qrDiscoveryTimer;
+  Timer? _sosDiscoveryTimer;
   final _survivalSyncSentEndpointIds = <String>{};
+  final _sosFoundEndpointIds = <String>{};
+  final _sosConnectionRequestedEndpointIds = <String>{};
+  final _sosRequestSentEndpointIds = <String>{};
+  SosRequestPayload? _activeOutgoingSosRequest;
+  bool _isWaitingForSosConnections = false;
 
   final String deviceId =
       'device-${DateTime.now().millisecondsSinceEpoch.remainder(1000000)}';
@@ -245,6 +259,7 @@ class NearbyController extends ChangeNotifier {
       _endpoints.clear();
       selectedEndpointId = null;
       incomingExchangeRequest = null;
+      incomingSosRequest = null;
       pendingIncomingEndpointId = null;
       _pendingOutgoingExchangeEndpointId = null;
       _pendingOutgoingExchangeMode = 'QR';
@@ -292,6 +307,7 @@ class NearbyController extends ChangeNotifier {
       _endpoints.clear();
       selectedEndpointId = null;
       incomingExchangeRequest = null;
+      incomingSosRequest = null;
       pendingIncomingEndpointId = null;
       _pendingOutgoingExchangeEndpointId = null;
       _pendingOutgoingExchangeMode = null;
@@ -333,12 +349,14 @@ class NearbyController extends ChangeNotifier {
       connectedEndpointId = null;
       pendingIncomingEndpointId = null;
       incomingExchangeRequest = null;
+      incomingSosRequest = null;
       _pendingOutgoingExchangeEndpointId = null;
       _pendingOutgoingExchangeMode = null;
       _pendingOutgoingExchangeToken = null;
       pendingScannedQrInvite = null;
       activeQrInvite = null;
       _cancelQrDiscoveryTimeout();
+      _clearOutgoingSos();
       _survivalSyncSentEndpointIds.clear();
       isAdvertising = false;
       isDiscovering = false;
@@ -519,6 +537,65 @@ class NearbyController extends ChangeNotifier {
     });
   }
 
+  Future<void> sendSosRequest({
+    required String requesterName,
+    String? message,
+    double? latitude,
+    double? longitude,
+  }) async {
+    if (!await _ensureNearbyReady()) {
+      return;
+    }
+
+    await _run(() async {
+      _endpoints.clear();
+      selectedEndpointId = null;
+      incomingExchangeRequest = null;
+      incomingSosRequest = null;
+      pendingIncomingEndpointId = null;
+      pendingScannedQrInvite = null;
+      _pendingOutgoingExchangeEndpointId = null;
+      _pendingOutgoingExchangeMode = null;
+      _pendingOutgoingExchangeToken = null;
+      _survivalSyncSentEndpointIds.clear();
+      _clearOutgoingSos();
+
+      final trimmedRequesterName = requesterName.trim();
+      final now = DateTime.now().toUtc();
+      _activeOutgoingSosRequest = SosRequestPayload(
+        requestId: 'sos-${_newExchangeToken()}',
+        senderDeviceId: deviceId,
+        senderName: trimmedRequesterName.isEmpty
+            ? deviceName
+            : trimmedRequesterName,
+        sentAt: now,
+        message: message,
+        latitude: latitude,
+        longitude: longitude,
+      );
+      exchangeStatus = NearbyExchangeStatus.searching;
+
+      await _startPassiveAdvertising();
+      final started = await _repository.startDiscovery(deviceName);
+      isDiscovering = started;
+      if (!started) {
+        _clearOutgoingSos();
+        exchangeStatus = NearbyExchangeStatus.failed;
+        lastError = 'Nearby discovery failed to start.';
+        return;
+      }
+
+      _addLog('SOS discovery started');
+      _startSosDiscoveryTimeout();
+      _connectToSosEndpointsIfNeeded();
+    });
+  }
+
+  void dismissIncomingSosRequest() {
+    incomingSosRequest = null;
+    notifyListeners();
+  }
+
   Future<bool> _ensureNearbyReady() async {
     permissionSnapshot = await _repository.checkPermissions();
 
@@ -575,6 +652,10 @@ class NearbyController extends ChangeNotifier {
           }
           _addLog('endpoint found: ${endpoint.name}');
           _connectToPendingQrInviteIfFound();
+          if (_activeOutgoingSosRequest != null) {
+            _sosFoundEndpointIds.add(endpoint.id);
+          }
+          _connectToSosEndpointsIfNeeded();
         }
         break;
       case NearbyEventType.endpointLost:
@@ -599,18 +680,27 @@ class NearbyController extends ChangeNotifier {
         break;
       case NearbyEventType.connectionResult:
         isConnecting = false;
+        final endpointId = event.endpointId;
         if (event.status == Status.CONNECTED) {
-          connectedEndpointId = event.endpointId;
+          connectedEndpointId = endpointId;
           exchangeStatus = NearbyExchangeStatus.connected;
           _cancelQrDiscoveryTimeout();
-          _addLog('connected: ${event.endpointId}');
+          _addLog('connected: $endpointId');
 
-          final endpointId = event.endpointId;
           if (endpointId != null &&
               _pendingOutgoingExchangeEndpointId == endpointId) {
             unawaited(_sendExchangeRequestPayload(endpointId));
           }
+          if (endpointId != null &&
+              _sosConnectionRequestedEndpointIds.contains(endpointId)) {
+            unawaited(_sendSosPayload(endpointId));
+          }
         } else {
+          if (endpointId != null &&
+              _sosConnectionRequestedEndpointIds.contains(endpointId)) {
+            _addLog('SOS connection failed: ${event.status?.name}');
+            break;
+          }
           exchangeStatus = NearbyExchangeStatus.failed;
           lastError = 'Connection ${event.status?.name.toLowerCase()}';
           _addLog(lastError!);
@@ -633,6 +723,9 @@ class NearbyController extends ChangeNotifier {
         if (pendingIncomingEndpointId == event.endpointId) {
           pendingIncomingEndpointId = null;
           incomingExchangeRequest = null;
+        }
+        if (!_sosRequestSentEndpointIds.contains(event.endpointId)) {
+          _sosConnectionRequestedEndpointIds.remove(event.endpointId);
         }
         if (exchangeStatus != NearbyExchangeStatus.synced &&
             exchangeStatus != NearbyExchangeStatus.failed) {
@@ -669,6 +762,13 @@ class NearbyController extends ChangeNotifier {
     }
     if (payload.error != null) {
       _addLog('invalid payload from ${payload.endpointId}: ${payload.error}');
+      return;
+    }
+    if (payload.sosRequest != null) {
+      connectedEndpointId = payload.endpointId;
+      incomingSosRequest = payload.sosRequest;
+      _addLog('SOS request from ${payload.sosRequest!.senderName}');
+      unawaited(_mergeRemoteSosRequest(payload.sosRequest!));
       return;
     }
     if (payload.exchangeRequest != null) {
@@ -761,6 +861,27 @@ class NearbyController extends ChangeNotifier {
     }
   }
 
+  Future<void> _sendSosPayload(String endpointId) async {
+    final request = _activeOutgoingSosRequest;
+    if (request == null || !_sosRequestSentEndpointIds.add(endpointId)) {
+      return;
+    }
+
+    try {
+      await _repository.sendSosRequest(
+        endpointId: endpointId,
+        request: request,
+      );
+      _addLog('SOS request sent: $endpointId');
+      _completeOutgoingSosIfReady();
+    } on Object catch (error) {
+      _sosRequestSentEndpointIds.remove(endpointId);
+      _addLog('SOS request failed for $endpointId: $error');
+    } finally {
+      notifyListeners();
+    }
+  }
+
   Future<void> _mergeRemoteSurvivalSync(SurvivalSyncPayload payload) async {
     try {
       await _repository.mergeRemoteSurvivalItems(payload.items);
@@ -774,6 +895,31 @@ class NearbyController extends ChangeNotifier {
       exchangeStatus = NearbyExchangeStatus.failed;
       lastError = error.toString();
       _addLog('survival sync merge failed: $error');
+    } finally {
+      notifyListeners();
+    }
+  }
+
+  Future<void> _mergeRemoteSosRequest(SosRequestPayload request) async {
+    try {
+      final message = request.message?.trim();
+      await _repository.mergeRemoteSurvivalItems([
+        SurvivalInfoItem(
+          id: 'sos-${request.requestId}',
+          type: SurvivalInfoType.rescueRequest,
+          title: '구조 요청',
+          description: message == null || message.isEmpty
+              ? '${request.senderName}님의 구조 요청'
+              : message,
+          updatedAt: request.sentAt,
+          sourceDeviceId: request.senderDeviceId,
+          latitude: request.latitude,
+          longitude: request.longitude,
+        ),
+      ]);
+      _addLog('SOS request saved from ${request.senderName}');
+    } on Object catch (error) {
+      _addLog('SOS request merge failed: $error');
     } finally {
       notifyListeners();
     }
@@ -817,6 +963,33 @@ class NearbyController extends ChangeNotifier {
     );
     unawaited(_sendSurvivalSync(endpointId));
     return true;
+  }
+
+  void _connectToSosEndpointsIfNeeded() {
+    if (_activeOutgoingSosRequest == null) {
+      return;
+    }
+
+    for (final endpoint in _endpoints.values) {
+      if (_sosConnectionRequestedEndpointIds.add(endpoint.id)) {
+        unawaited(_connectToSosEndpoint(endpoint.id));
+      }
+    }
+  }
+
+  Future<void> _connectToSosEndpoint(String endpointId) async {
+    isConnecting = true;
+    notifyListeners();
+
+    final requested = await _repository.connect(
+      deviceName: deviceName,
+      endpointId: endpointId,
+    );
+    if (!requested) {
+      _sosConnectionRequestedEndpointIds.remove(endpointId);
+      _addLog('SOS connection request failed: $endpointId');
+      notifyListeners();
+    }
   }
 
   void _connectToPendingQrInviteIfFound() {
@@ -885,6 +1058,109 @@ class NearbyController extends ChangeNotifier {
     _qrDiscoveryTimer = null;
   }
 
+  void _startSosDiscoveryTimeout() {
+    _cancelSosDiscoveryTimeout();
+    _isWaitingForSosConnections = false;
+    _sosDiscoveryTimer = Timer(sosDiscoveryTimeout, _handleSosDiscoveryTimeout);
+  }
+
+  void _handleSosDiscoveryTimeout() {
+    if (_activeOutgoingSosRequest == null) {
+      return;
+    }
+
+    unawaited(_repository.stopDiscovery());
+    isDiscovering = false;
+
+    if (_sosFoundEndpointIds.isEmpty) {
+      _failOutgoingSos(noNearbyPeopleMessage);
+      return;
+    }
+
+    _isWaitingForSosConnections = true;
+    if (_completeOutgoingSosIfReady()) {
+      return;
+    }
+
+    exchangeStatus = NearbyExchangeStatus.requesting;
+    _addLog('SOS endpoint found; waiting for connection');
+    notifyListeners();
+    _startSosConnectionTimeout();
+  }
+
+  void _startSosConnectionTimeout() {
+    _cancelSosDiscoveryTimeout();
+    _sosDiscoveryTimer = Timer(sosConnectionTimeout, () {
+      if (_activeOutgoingSosRequest == null) {
+        return;
+      }
+
+      if (_sosRequestSentEndpointIds.isNotEmpty) {
+        _completeOutgoingSosSuccess();
+      } else {
+        _failOutgoingSos('주변 기기를 찾았지만 SOS 전송에 실패했습니다. 다시 요청해주세요.');
+      }
+    });
+  }
+
+  void _cancelSosDiscoveryTimeout() {
+    _sosDiscoveryTimer?.cancel();
+    _sosDiscoveryTimer = null;
+  }
+
+  bool _completeOutgoingSosIfReady() {
+    if (!_isWaitingForSosConnections || _sosFoundEndpointIds.isEmpty) {
+      return false;
+    }
+    if (!_sosFoundEndpointIds.every(_sosRequestSentEndpointIds.contains)) {
+      return false;
+    }
+
+    _completeOutgoingSosSuccess();
+    return true;
+  }
+
+  void _completeOutgoingSosSuccess() {
+    final sentCount = _sosRequestSentEndpointIds.length;
+    _cancelSosDiscoveryTimeout();
+    unawaited(_repository.stopDiscovery());
+    isConnecting = false;
+    isDiscovering = false;
+    _activeOutgoingSosRequest = null;
+    _sosFoundEndpointIds.clear();
+    _sosConnectionRequestedEndpointIds.clear();
+    _sosRequestSentEndpointIds.clear();
+    _isWaitingForSosConnections = false;
+    exchangeStatus = NearbyExchangeStatus.synced;
+    _addLog('SOS request sent to $sentCount nearby endpoint(s).');
+    notifyListeners();
+  }
+
+  void _failOutgoingSos(String message) {
+    _cancelSosDiscoveryTimeout();
+    unawaited(_repository.stopDiscovery());
+    isConnecting = false;
+    isDiscovering = false;
+    _activeOutgoingSosRequest = null;
+    _sosFoundEndpointIds.clear();
+    _sosConnectionRequestedEndpointIds.clear();
+    _sosRequestSentEndpointIds.clear();
+    _isWaitingForSosConnections = false;
+    exchangeStatus = NearbyExchangeStatus.failed;
+    lastError = message;
+    _addLog(lastError!);
+    notifyListeners();
+  }
+
+  void _clearOutgoingSos() {
+    _cancelSosDiscoveryTimeout();
+    _activeOutgoingSosRequest = null;
+    _sosFoundEndpointIds.clear();
+    _sosConnectionRequestedEndpointIds.clear();
+    _sosRequestSentEndpointIds.clear();
+    _isWaitingForSosConnections = false;
+  }
+
   String _newExchangeToken() {
     final random = Random.secure();
     final bytes = List<int>.generate(12, (_) => random.nextInt(256));
@@ -905,6 +1181,7 @@ class NearbyController extends ChangeNotifier {
   void dispose() {
     unawaited(_subscription.cancel());
     _cancelQrDiscoveryTimeout();
+    _cancelSosDiscoveryTimeout();
     super.dispose();
   }
 }
