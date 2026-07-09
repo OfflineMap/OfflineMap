@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:relink_app/data/models/survival_info.dart';
 import 'package:relink_app/services/nearby_service.dart';
 
 void main() {
@@ -34,5 +35,77 @@ void main() {
     expect(decoded.isValidJson, isFalse);
     expect(decoded.hello, isNull);
     expect(decoded.error, isNotNull);
+  });
+
+  test('encodes and decodes exchange request payload', () {
+    final sentAt = DateTime.utc(2026, 7, 9, 7);
+    final request = ExchangeRequestPayload(
+      senderDeviceId: 'device-a',
+      senderName: 'RELINK-123456',
+      sentAt: sentAt,
+    );
+
+    final decoded = decodeNearbyBytes(
+      'endpoint-a',
+      Uint8List.fromList(utf8.encode(request.encode())),
+    );
+
+    expect(decoded.error, isNull);
+    expect(decoded.exchangeRequest, isNotNull);
+    expect(decoded.exchangeRequest!.senderDeviceId, 'device-a');
+    expect(decoded.exchangeRequest!.senderName, 'RELINK-123456');
+    expect(decoded.exchangeRequest!.sentAt, sentAt);
+  });
+
+  test('encodes and decodes accepted exchange response payload', () {
+    final sentAt = DateTime.utc(2026, 7, 9, 8);
+    final response = ExchangeResponsePayload(
+      senderDeviceId: 'device-b',
+      senderName: 'RELINK-654321',
+      sentAt: sentAt,
+      accepted: true,
+    );
+
+    final decoded = decodeNearbyBytes(
+      'endpoint-b',
+      Uint8List.fromList(utf8.encode(response.encode())),
+    );
+
+    expect(decoded.error, isNull);
+    expect(decoded.exchangeResponse, isNotNull);
+    expect(decoded.exchangeResponse!.accepted, isTrue);
+    expect(decoded.exchangeResponse!.senderDeviceId, 'device-b');
+  });
+
+  test('encodes and decodes survival sync payload', () {
+    final updatedAt = DateTime.utc(2026, 7, 9, 9);
+    final sync = SurvivalSyncPayload(
+      senderDeviceId: 'device-a',
+      senderName: 'RELINK-123456',
+      sentAt: updatedAt,
+      items: [
+        SurvivalInfoItem(
+          id: 'water-1',
+          type: SurvivalInfoType.water,
+          title: '식수 위치',
+          description: '정문 근처',
+          updatedAt: updatedAt,
+          sourceDeviceId: 'device-a',
+          latitude: 37.1,
+          longitude: 127.2,
+        ),
+      ],
+    );
+
+    final decoded = decodeNearbyBytes(
+      'endpoint-a',
+      Uint8List.fromList(utf8.encode(sync.encode())),
+    );
+
+    expect(decoded.error, isNull);
+    expect(decoded.survivalSync, isNotNull);
+    expect(decoded.survivalSync!.items, hasLength(1));
+    expect(decoded.survivalSync!.items.first.type, SurvivalInfoType.water);
+    expect(decoded.survivalSync!.items.first.latitude, 37.1);
   });
 }

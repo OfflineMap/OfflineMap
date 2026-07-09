@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:nearby_connections/nearby_connections.dart';
 
+import '../data/models/survival_info.dart';
+
 const relinkNearbyServiceId = 'org.relink.app.nearby';
 
 class NearbyEndpoint {
@@ -61,12 +63,163 @@ class HelloPayload {
   }
 }
 
+class ExchangeRequestPayload {
+  const ExchangeRequestPayload({
+    required this.senderDeviceId,
+    required this.senderName,
+    required this.sentAt,
+  });
+
+  static const type = 'EXCHANGE_REQUEST';
+
+  final String senderDeviceId;
+  final String senderName;
+  final DateTime sentAt;
+
+  Map<String, Object> toJson() => {
+    'payloadType': type,
+    'senderDeviceId': senderDeviceId,
+    'senderName': senderName,
+    'sentAt': sentAt.toUtc().toIso8601String(),
+  };
+
+  String encode() => jsonEncode(toJson());
+
+  factory ExchangeRequestPayload.fromJson(Map<String, dynamic> json) {
+    final payloadType = json['payloadType'];
+    final senderDeviceId = json['senderDeviceId'];
+    final senderName = json['senderName'];
+    final sentAt = json['sentAt'];
+
+    if (payloadType != type ||
+        senderDeviceId is! String ||
+        senderName is! String ||
+        sentAt is! String) {
+      throw const FormatException('invalid exchange request payload');
+    }
+
+    return ExchangeRequestPayload(
+      senderDeviceId: senderDeviceId,
+      senderName: senderName,
+      sentAt: DateTime.parse(sentAt).toUtc(),
+    );
+  }
+}
+
+class ExchangeResponsePayload {
+  const ExchangeResponsePayload({
+    required this.senderDeviceId,
+    required this.senderName,
+    required this.sentAt,
+    required this.accepted,
+  });
+
+  static const type = 'EXCHANGE_RESPONSE';
+
+  final String senderDeviceId;
+  final String senderName;
+  final DateTime sentAt;
+  final bool accepted;
+
+  Map<String, Object> toJson() => {
+    'payloadType': type,
+    'senderDeviceId': senderDeviceId,
+    'senderName': senderName,
+    'sentAt': sentAt.toUtc().toIso8601String(),
+    'accepted': accepted,
+  };
+
+  String encode() => jsonEncode(toJson());
+
+  factory ExchangeResponsePayload.fromJson(Map<String, dynamic> json) {
+    final payloadType = json['payloadType'];
+    final senderDeviceId = json['senderDeviceId'];
+    final senderName = json['senderName'];
+    final sentAt = json['sentAt'];
+    final accepted = json['accepted'];
+
+    if (payloadType != type ||
+        senderDeviceId is! String ||
+        senderName is! String ||
+        sentAt is! String ||
+        accepted is! bool) {
+      throw const FormatException('invalid exchange response payload');
+    }
+
+    return ExchangeResponsePayload(
+      senderDeviceId: senderDeviceId,
+      senderName: senderName,
+      sentAt: DateTime.parse(sentAt).toUtc(),
+      accepted: accepted,
+    );
+  }
+}
+
+class SurvivalSyncPayload {
+  const SurvivalSyncPayload({
+    required this.senderDeviceId,
+    required this.senderName,
+    required this.sentAt,
+    required this.items,
+  });
+
+  static const type = 'FULL_SYNC';
+
+  final String senderDeviceId;
+  final String senderName;
+  final DateTime sentAt;
+  final List<SurvivalInfoItem> items;
+
+  Map<String, Object> toJson() => {
+    'payloadType': type,
+    'senderDeviceId': senderDeviceId,
+    'senderName': senderName,
+    'sentAt': sentAt.toUtc().toIso8601String(),
+    'items': items.map((item) => item.toJson()).toList(growable: false),
+  };
+
+  String encode() => jsonEncode(toJson());
+
+  factory SurvivalSyncPayload.fromJson(Map<String, dynamic> json) {
+    final payloadType = json['payloadType'];
+    final senderDeviceId = json['senderDeviceId'];
+    final senderName = json['senderName'];
+    final sentAt = json['sentAt'];
+    final items = json['items'];
+
+    if (payloadType != type ||
+        senderDeviceId is! String ||
+        senderName is! String ||
+        sentAt is! String ||
+        items is! List) {
+      throw const FormatException('invalid survival sync payload');
+    }
+
+    return SurvivalSyncPayload(
+      senderDeviceId: senderDeviceId,
+      senderName: senderName,
+      sentAt: DateTime.parse(sentAt).toUtc(),
+      items: items
+          .map((item) {
+            if (item is! Map<String, dynamic>) {
+              throw const FormatException('invalid survival sync item');
+            }
+            return SurvivalInfoItem.fromJson(item);
+          })
+          .toList(growable: false),
+    );
+  }
+}
+
 class NearbyDecodedPayload {
   const NearbyDecodedPayload({
     required this.endpointId,
     required this.text,
     required this.json,
     required this.hello,
+    required this.exchangeRequest,
+    required this.exchangeResponse,
+    required this.survivalSync,
     required this.error,
   });
 
@@ -74,9 +227,14 @@ class NearbyDecodedPayload {
   final String? text;
   final Map<String, dynamic>? json;
   final HelloPayload? hello;
+  final ExchangeRequestPayload? exchangeRequest;
+  final ExchangeResponsePayload? exchangeResponse;
+  final SurvivalSyncPayload? survivalSync;
   final String? error;
 
   bool get isValidJson => json != null;
+
+  String? get payloadType => json?['payloadType'] as String?;
 }
 
 NearbyDecodedPayload decodeNearbyBytes(String endpointId, Uint8List? bytes) {
@@ -86,26 +244,51 @@ NearbyDecodedPayload decodeNearbyBytes(String endpointId, Uint8List? bytes) {
       text: null,
       json: null,
       hello: null,
+      exchangeRequest: null,
+      exchangeResponse: null,
+      survivalSync: null,
       error: 'empty payload',
     );
   }
 
+  String? text;
+  Map<String, dynamic>? decoded;
+
   try {
-    final text = utf8.decode(bytes);
-    final decoded = jsonDecode(text);
-    if (decoded is! Map<String, dynamic>) {
+    text = utf8.decode(bytes);
+    final json = jsonDecode(text);
+    if (json is! Map<String, dynamic>) {
       return NearbyDecodedPayload(
         endpointId: endpointId,
         text: text,
         json: null,
         hello: null,
+        exchangeRequest: null,
+        exchangeResponse: null,
+        survivalSync: null,
         error: 'payload root is not an object',
       );
     }
 
+    decoded = json;
     HelloPayload? hello;
-    if (decoded['payloadType'] == HelloPayload.type) {
-      hello = HelloPayload.fromJson(decoded);
+    ExchangeRequestPayload? exchangeRequest;
+    ExchangeResponsePayload? exchangeResponse;
+    SurvivalSyncPayload? survivalSync;
+
+    switch (decoded['payloadType']) {
+      case HelloPayload.type:
+        hello = HelloPayload.fromJson(decoded);
+        break;
+      case ExchangeRequestPayload.type:
+        exchangeRequest = ExchangeRequestPayload.fromJson(decoded);
+        break;
+      case ExchangeResponsePayload.type:
+        exchangeResponse = ExchangeResponsePayload.fromJson(decoded);
+        break;
+      case SurvivalSyncPayload.type:
+        survivalSync = SurvivalSyncPayload.fromJson(decoded);
+        break;
     }
 
     return NearbyDecodedPayload(
@@ -113,22 +296,31 @@ NearbyDecodedPayload decodeNearbyBytes(String endpointId, Uint8List? bytes) {
       text: text,
       json: decoded,
       hello: hello,
+      exchangeRequest: exchangeRequest,
+      exchangeResponse: exchangeResponse,
+      survivalSync: survivalSync,
       error: null,
     );
   } on FormatException catch (error) {
     return NearbyDecodedPayload(
       endpointId: endpointId,
-      text: null,
-      json: null,
+      text: text,
+      json: decoded,
       hello: null,
+      exchangeRequest: null,
+      exchangeResponse: null,
+      survivalSync: null,
       error: error.message,
     );
   } on Object catch (error) {
     return NearbyDecodedPayload(
       endpointId: endpointId,
-      text: null,
-      json: null,
+      text: text,
+      json: decoded,
       hello: null,
+      exchangeRequest: null,
+      exchangeResponse: null,
+      survivalSync: null,
       error: error.toString(),
     );
   }
@@ -249,6 +441,11 @@ class NearbyService {
     _log('all endpoints stopped');
   }
 
+  Future<void> disconnectFromEndpoint(String endpointId) async {
+    await _nearby.disconnectFromEndpoint(endpointId);
+    _log('endpoint disconnected: $endpointId');
+  }
+
   Future<bool> requestConnection({
     required String deviceName,
     required String endpointId,
@@ -277,6 +474,49 @@ class NearbyService {
       senderDeviceId: senderDeviceId,
       sentAt: DateTime.now().toUtc(),
       message: 'hello from RE:LINK',
+    );
+    return sendText(endpointId: endpointId, text: payload.encode());
+  }
+
+  Future<void> sendExchangeRequest({
+    required String endpointId,
+    required String senderDeviceId,
+    required String senderName,
+  }) {
+    final payload = ExchangeRequestPayload(
+      senderDeviceId: senderDeviceId,
+      senderName: senderName,
+      sentAt: DateTime.now().toUtc(),
+    );
+    return sendText(endpointId: endpointId, text: payload.encode());
+  }
+
+  Future<void> sendExchangeResponse({
+    required String endpointId,
+    required String senderDeviceId,
+    required String senderName,
+    required bool accepted,
+  }) {
+    final payload = ExchangeResponsePayload(
+      senderDeviceId: senderDeviceId,
+      senderName: senderName,
+      sentAt: DateTime.now().toUtc(),
+      accepted: accepted,
+    );
+    return sendText(endpointId: endpointId, text: payload.encode());
+  }
+
+  Future<void> sendSurvivalSync({
+    required String endpointId,
+    required String senderDeviceId,
+    required String senderName,
+    required List<SurvivalInfoItem> items,
+  }) {
+    final payload = SurvivalSyncPayload(
+      senderDeviceId: senderDeviceId,
+      senderName: senderName,
+      sentAt: DateTime.now().toUtc(),
+      items: items,
     );
     return sendText(endpointId: endpointId, text: payload.encode());
   }

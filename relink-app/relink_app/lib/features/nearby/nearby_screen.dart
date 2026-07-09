@@ -1,13 +1,31 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'nearby_controller.dart';
 
-class NearbyScreen extends ConsumerWidget {
+class NearbyScreen extends ConsumerStatefulWidget {
   const NearbyScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<NearbyScreen> createState() => _NearbyScreenState();
+}
+
+class _NearbyScreenState extends ConsumerState<NearbyScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      unawaited(ref.read(nearbyControllerProvider).startPassiveAdvertising());
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final controller = ref.watch(nearbyControllerProvider);
 
     return Scaffold(
@@ -21,6 +39,10 @@ class NearbyScreen extends ConsumerWidget {
             _PermissionPanel(controller: controller),
             const SizedBox(height: 16),
             _ActionPanel(controller: controller),
+            if (controller.incomingExchangeRequest != null) ...[
+              const SizedBox(height: 16),
+              _IncomingRequestPanel(controller: controller),
+            ],
             const SizedBox(height: 16),
             _EndpointPanel(controller: controller),
             const SizedBox(height: 16),
@@ -70,6 +92,10 @@ class _StatusPanel extends StatelessWidget {
             Chip(
               avatar: const Icon(Icons.link, size: 18),
               label: Text(connected == null ? 'Disconnected' : 'Connected'),
+            ),
+            Chip(
+              avatar: const Icon(Icons.sync_alt, size: 18),
+              label: Text(controller.exchangeStatus.label),
             ),
           ],
         ),
@@ -177,7 +203,8 @@ class _ActionPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final connected = controller.connectedEndpointId != null;
+    final discovering = controller.isDiscovering;
+    final canRequest = controller.canRequestExchange;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -191,39 +218,75 @@ class _ActionPanel extends StatelessWidget {
             FilledButton.icon(
               onPressed: controller.isBusy
                   ? null
-                  : controller.isAdvertising
-                  ? controller.stopAdvertising
-                  : controller.startAdvertising,
-              icon: Icon(
-                controller.isAdvertising ? Icons.stop : Icons.campaign,
-              ),
-              label: Text(
-                controller.isAdvertising
-                    ? 'Stop advertising'
-                    : 'Start advertising',
-              ),
-            ),
-            FilledButton.icon(
-              onPressed: controller.isBusy
-                  ? null
-                  : controller.isDiscovering
+                  : discovering
                   ? controller.stopDiscovery
-                  : controller.startDiscovery,
-              icon: Icon(controller.isDiscovering ? Icons.stop : Icons.radar),
+                  : controller.startDeviceSearch,
+              icon: Icon(discovering ? Icons.stop : Icons.radar),
               label: Text(
-                controller.isDiscovering ? 'Stop discovery' : 'Start discovery',
+                discovering ? 'Stop discovery' : 'Start device search',
               ),
             ),
             OutlinedButton.icon(
-              onPressed: controller.isBusy || !connected
-                  ? null
-                  : controller.sendHello,
-              icon: const Icon(Icons.send),
-              label: const Text('Send hello'),
+              onPressed: canRequest ? controller.sendExchangeRequest : null,
+              icon: const Icon(Icons.swap_horiz),
+              label: const Text('Exchange request'),
             ),
           ],
         ),
       ],
+    );
+  }
+}
+
+class _IncomingRequestPanel extends StatelessWidget {
+  const _IncomingRequestPanel({required this.controller});
+
+  final NearbyController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final request = controller.incomingExchangeRequest;
+
+    if (request == null) {
+      return const SizedBox.shrink();
+    }
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border.all(color: theme.colorScheme.primary),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('정보교환 요청이 왔습니다!', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 4),
+            Text('요청자: ${request.senderName}'),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton(
+                  onPressed: controller.isBusy
+                      ? null
+                      : controller.acceptExchangeRequest,
+                  child: const Text('수락'),
+                ),
+                OutlinedButton(
+                  onPressed: controller.isBusy
+                      ? null
+                      : controller.rejectExchangeRequest,
+                  child: const Text('거절'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -245,24 +308,29 @@ class _EndpointPanel extends StatelessWidget {
         if (endpoints.isEmpty)
           const Text('No endpoints found yet.')
         else
-          ...endpoints.map(
-            (endpoint) => Card(
+          ...endpoints.map((endpoint) {
+            final selected = endpoint.id == controller.selectedEndpointId;
+            return Card(
               margin: const EdgeInsets.only(bottom: 8),
               child: ListTile(
+                selected: selected,
                 leading: const Icon(Icons.bluetooth_searching),
                 title: Text(endpoint.name),
                 subtitle: Text(endpoint.id),
+                onTap: () => controller.selectEndpoint(endpoint.id),
                 trailing: FilledButton(
                   onPressed: controller.isBusy || controller.isConnecting
                       ? null
                       : () => controller.connectTo(endpoint.id),
                   child: Text(
-                    controller.isConnecting ? 'Connecting' : 'Connect',
+                    controller.isConnecting && selected
+                        ? 'Requesting'
+                        : 'Exchange',
                   ),
                 ),
               ),
-            ),
-          ),
+            );
+          }),
       ],
     );
   }
