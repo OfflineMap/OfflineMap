@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'features/map/offline_tile_demo_page.dart';
+
 class RelinkApp extends StatelessWidget {
   const RelinkApp({super.key});
 
@@ -9,9 +11,7 @@ class RelinkApp extends StatelessWidget {
       title: 'RE:LINK',
       debugShowCheckedModeBanner: false,
       home: Scaffold(
-        body: Center(
-          child: Text('RE:LINK offline map'),
-        ),
+        body: OfflineTileDemoPage(),
       ),
     );
   }
