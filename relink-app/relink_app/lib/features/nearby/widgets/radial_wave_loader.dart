@@ -46,20 +46,31 @@ class _RadialWaveLoaderState extends State<RadialWaveLoader>
 }
 
 class _RadialWavePainter extends CustomPainter {
-  _RadialWavePainter(this.animation, this.color) : super(repaint: animation);
+  _RadialWavePainter(this.animation, this.color)
+      : _jitter = _buildJitter(),
+        super(repaint: animation);
 
   final Animation<double> animation;
   final Color color;
 
-  static const int _count = 90;
+  /// 선마다 고정된 미세 오차. 이웃 선과 살짝 어긋난 들쭉날쭉한
+  /// 질감을 만들되, 시간에 따라 변하지 않아 움직임은 부드럽게 유지된다.
+  final List<double> _jitter;
+
+  static const int _count = 100;
+
+  static List<double> _buildJitter() {
+    final random = math.Random(7);
+    return List.generate(_count, (_) => (random.nextDouble() - 0.5) * 0.16);
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
     final center = size.center(Offset.zero);
     final side = math.min(size.width, size.height);
-    final innerRadius = side * 0.30;
-    final minLength = side * 0.025;
-    final maxExtra = side * 0.185;
+    final innerRadius = side * 0.22;
+    final minLength = side * 0.02;
+    final maxExtra = side * 0.27;
 
     final paint = Paint()
       ..color = color
@@ -73,13 +84,14 @@ class _RadialWavePainter extends CustomPainter {
 
       // 각도 방향의 낮은 주파수 파형 3개를 겹친다.
       // 위상이 서로 다른 속도·방향으로 흐르므로 물결 봉우리들이
-      // 천천히 돌면서 만나고 흩어져 불규칙해 보인다.
-      final wave = 0.5 +
-          0.38 * math.sin(3 * angle + 2 * math.pi * t) +
-          0.22 * math.sin(5 * angle - 2 * math.pi * t * 2) +
-          0.10 * math.sin(8 * angle + 2 * math.pi * t * 3);
+      // 천천히 돌면서 만나고 흩어져 별 모양 로브가 불규칙하게 변한다.
+      final wave = 0.42 +
+          0.34 * math.sin(5 * angle + 2 * math.pi * t) +
+          0.24 * math.sin(3 * angle - 2 * math.pi * t * 2) +
+          0.12 * math.sin(9 * angle + 2 * math.pi * t * 3);
 
-      final length = minLength + maxExtra * wave.clamp(0.0, 1.0);
+      final length =
+          minLength + maxExtra * (wave + _jitter[i]).clamp(0.0, 1.0);
 
       final start = Offset(
         center.dx + math.cos(angle) * innerRadius,
