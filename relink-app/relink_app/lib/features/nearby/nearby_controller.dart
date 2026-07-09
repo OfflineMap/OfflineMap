@@ -252,6 +252,11 @@ class NearbyController extends ChangeNotifier {
       _survivalSyncSentEndpointIds.clear();
       exchangeStatus = NearbyExchangeStatus.searching;
 
+      // 직전 교환이 남긴 연결이 있으면 상대가 탐색 결과에 다시 잡히지 않아
+      // 초대자를 영영 찾지 못한다. 새 흐름 시작 전에 연결을 정리한다.
+      await _repository.stopAllEndpoints();
+      connectedEndpointId = null;
+
       await _startPassiveAdvertising();
       final started = await _repository.startDiscovery(deviceName);
       isDiscovering = started;
@@ -294,6 +299,10 @@ class NearbyController extends ChangeNotifier {
       pendingScannedQrInvite = null;
       _survivalSyncSentEndpointIds.clear();
       exchangeStatus = NearbyExchangeStatus.searching;
+
+      // 직전 교환이 남긴 연결이 있으면 상대가 탐색 결과에 잡히지 않는다.
+      await _repository.stopAllEndpoints();
+      connectedEndpointId = null;
 
       final advertisingStarted = isAdvertising
           ? true
