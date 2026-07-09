@@ -10,7 +10,11 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_map: ^8.3.1
+  flutter_map_mbtiles: ^1.0.4
+  geolocator: ^14.0.3
   latlong2: ^0.9.1
+  path_provider: ^2.1.6
+  sqlite3_flutter_libs: ^0.5.42
 
 dev_dependencies:
   flutter_test:
@@ -20,7 +24,4 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/tiles/2/0/
-    - assets/tiles/2/1/
-    - assets/tiles/2/2/
-    - assets/tiles/2/3/
+    - assets/maps/demo.mbtiles
