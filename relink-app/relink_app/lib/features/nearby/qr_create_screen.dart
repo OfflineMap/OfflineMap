@@ -72,6 +72,13 @@ class _QrCreateScreenState extends ConsumerState<QrCreateScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // 상대가 스캔해 동기화가 끝나면 QR 생성/스캔 버튼 화면으로 돌아간다.
+    ref.listen(nearbyControllerProvider, (_, controller) {
+      if (controller.exchangeStatus == NearbyExchangeStatus.synced && mounted) {
+        Navigator.of(context).maybePop();
+      }
+    });
+
     final qrData = ref.watch(nearbyControllerProvider).activeQrInviteText;
 
     return Scaffold(

@@ -897,6 +897,8 @@ class NearbyController extends ChangeNotifier {
     while (_logs.length > 80) {
       _logs.removeFirst();
     }
+    // 실기기 릴리즈 빌드에서도 logcat으로 흐름을 추적할 수 있게 남긴다.
+    debugPrint('[nearby] $message');
   }
 
   @override
