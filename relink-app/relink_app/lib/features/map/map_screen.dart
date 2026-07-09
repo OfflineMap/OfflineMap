@@ -8,6 +8,7 @@ import '../../core/theme/app_colors.dart';
 import '../assistant/assistant_screen.dart';
 import '../nearby/nearby_screen.dart';
 import 'info_register_screen.dart';
+import 'offline_tile_demo_page.dart';
 import 'widgets/danger_map_pin.dart';
 import 'widgets/map_header.dart';
 import 'widgets/profile_drawer.dart';
@@ -102,10 +103,11 @@ class _MapScreenState extends State<MapScreen> {
     return ClipRect(
       child: Stack(
         children: [
-          Positioned.fill(
-            child: Image.asset(
-              'assets/maps/demo_map.png',
-              fit: BoxFit.cover,
+          // 오프라인 MBTiles 지도 (feature/offline-map-tile에서 가져옴)
+          // 컨트롤은 바텀 시트와 + 버튼 위로 띄운다.
+          const Positioned.fill(
+            child: OfflineTileDemoPage(
+              controlsBottomInset: SurvivalInfoSheet.height + 73,
             ),
           ),
           // TODO: 핀 좌표는 prompts/04에서 SurvivalInfo.x/y 기반으로 배치한다.

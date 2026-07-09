@@ -129,6 +129,7 @@ class OfflineTileDemoPage extends StatefulWidget {
     this.tileProviderLoader,
     this.locationStreamLoader = loadDefaultLocationStream,
     this.headingStreamLoader = loadDefaultHeadingStream,
+    this.controlsBottomInset = 24,
   });
 
   static const assetPath = 'assets/maps/demo.mbtiles';
@@ -152,6 +153,9 @@ class OfflineTileDemoPage extends StatefulWidget {
   final MbTilesTileProviderLoader? tileProviderLoader;
   final LocationStreamLoader locationStreamLoader;
   final HeadingStreamLoader headingStreamLoader;
+
+  /// 지도 컨트롤이 다른 UI(바텀 시트 등)에 가리지 않도록 띄울 하단 여백
+  final double controlsBottomInset;
 
   static double? maxCoveredZoomFor(LatLng point) {
     if (_contains(
@@ -225,16 +229,23 @@ class _OfflineTileDemoPageState extends State<OfflineTileDemoPage> {
     final copiedFile = File(
       '${documentsDirectory.path}/${OfflineTileDemoPage.copiedFileName}',
     );
-    final bundle = widget.assetBundle ?? rootBundle;
-    final data = await bundle.load(OfflineTileDemoPage.assetPath);
-    if (data.lengthInBytes == 0) {
-      throw StateError('The bundled MBTiles asset is empty.');
-    }
 
-    await copiedFile.writeAsBytes(
-      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-      flush: true,
-    );
+    // 에셋이 260MB가 넘어 매 실행마다 복사하면 ANR이 난다.
+    // 이미 복사된 파일이 있으면 그대로 사용한다.
+    final alreadyCopied =
+        await copiedFile.exists() && await copiedFile.length() > 0;
+    if (!alreadyCopied) {
+      final bundle = widget.assetBundle ?? rootBundle;
+      final data = await bundle.load(OfflineTileDemoPage.assetPath);
+      if (data.lengthInBytes == 0) {
+        throw StateError('The bundled MBTiles asset is empty.');
+      }
+
+      await copiedFile.writeAsBytes(
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+        flush: true,
+      );
+    }
 
     final provider = MbTilesTileProvider.fromPath(
       path: copiedFile.path,
@@ -347,6 +358,7 @@ class _OfflineTileDemoPageState extends State<OfflineTileDemoPage> {
           onZoomOut: () => _zoomBy(-1),
           onMyLocation: _moveToLastLocation,
           hasLocation: _lastLocation != null,
+          bottomInset: widget.controlsBottomInset,
         ),
         if (hasLocationError) _LocationStatusBanner(error: locationError),
         if (_coverageMessage != null)
@@ -533,18 +545,20 @@ class _MapControls extends StatelessWidget {
     required this.onZoomOut,
     required this.onMyLocation,
     required this.hasLocation,
+    required this.bottomInset,
   });
 
   final VoidCallback onZoomIn;
   final VoidCallback onZoomOut;
   final VoidCallback onMyLocation;
   final bool hasLocation;
+  final double bottomInset;
 
   @override
   Widget build(BuildContext context) {
     return Positioned(
       right: 16,
-      bottom: 24,
+      bottom: bottomInset,
       child: SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
