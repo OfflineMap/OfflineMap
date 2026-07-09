@@ -364,17 +364,14 @@ class NearbyController extends ChangeNotifier {
     });
   }
 
-  /// 연결 요청 전 탐색·광고를 멈춰 블루투스 소켓 경합을 줄이고,
+  /// 연결 요청 전 탐색을 멈춰 블루투스 소켓 경합을 줄이고,
   /// 실패하면 2초 뒤 한 번만 더 시도한다. 그래도 실패하면
   /// 남은 소켓을 정리해 다음 시도가 깨끗하게 시작되게 한다.
+  /// 광고는 유지한다 — 껐다 켜면 endpoint ID가 바뀐다.
   Future<bool> _connectWithRetry(String endpointId) async {
     if (isDiscovering) {
       await _repository.stopDiscovery();
       isDiscovering = false;
-    }
-    if (isAdvertising) {
-      await _repository.stopAdvertising();
-      isAdvertising = false;
     }
 
     var requested = await _repository.connect(
@@ -596,12 +593,8 @@ class NearbyController extends ChangeNotifier {
           _pendingOutgoingExchangeEndpointId = null;
           _pendingOutgoingExchangeMode = null;
           _pendingOutgoingExchangeToken = null;
-          // 실패한 소켓을 정리하고 다시 요청을 받을 수 있게 광고를 되살린다.
-          unawaited(() async {
-            await _repository.stopAllEndpoints();
-            isAdvertising = await _repository.startAdvertising(deviceName);
-            notifyListeners();
-          }());
+          // 실패한 소켓을 정리해 다음 시도가 깨끗하게 시작되게 한다.
+          unawaited(_repository.stopAllEndpoints());
         }
         break;
       case NearbyEventType.disconnected:

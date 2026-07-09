@@ -34,6 +34,18 @@ class _NearbyScreenState extends ConsumerState<NearbyScreen> {
   NearbySyncMode _syncMode = NearbySyncMode.bluetooth;
   _NearbyPhase _phase = _NearbyPhase.idle;
 
+  @override
+  void initState() {
+    super.initState();
+    // 화면에 들어오면 수신 대기(광고)를 시작한다. 광고를 자주 껐다 켜면
+    // endpoint ID가 바뀌어 상대가 죽은 ID로 연결을 시도하게 되므로
+    // 여기서 한 번만 켜고 유지한다.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(ref.read(nearbyControllerProvider).checkPermissions());
+    });
+  }
+
   Future<void> _startSearching() async {
     final controller = ref.read(nearbyControllerProvider);
     final messenger = ScaffoldMessenger.of(context);
@@ -51,13 +63,8 @@ class _NearbyScreenState extends ConsumerState<NearbyScreen> {
   }
 
   void _cancelSearching() {
-    final controller = ref.read(nearbyControllerProvider);
-    unawaited(
-      controller.stopNearby().then(
-            // 탐색을 멈춰도 다른 기기의 요청은 받을 수 있게 광고는 다시 켠다.
-            (_) => controller.startPassiveAdvertising(),
-          ),
-    );
+    // 탐색만 멈추고 광고는 유지한다 (endpoint ID가 바뀌지 않게).
+    unawaited(ref.read(nearbyControllerProvider).stopDiscovery());
     setState(() => _phase = _NearbyPhase.idle);
   }
 
