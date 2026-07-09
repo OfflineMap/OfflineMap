@@ -130,6 +130,7 @@ class OfflineTileDemoPage extends StatefulWidget {
     this.locationStreamLoader = loadDefaultLocationStream,
     this.headingStreamLoader = loadDefaultHeadingStream,
     this.controlsBottomInset = 24,
+    this.markers = const [],
   });
 
   static const assetPath = 'assets/maps/demo.mbtiles';
@@ -156,6 +157,9 @@ class OfflineTileDemoPage extends StatefulWidget {
 
   /// 지도 컨트롤이 다른 UI(바텀 시트 등)에 가리지 않도록 띄울 하단 여백
   final double controlsBottomInset;
+
+  /// 지도 좌표에 고정해 표시할 마커 (생존 정보 핀 등)
+  final List<Marker> markers;
 
   static double? maxCoveredZoomFor(LatLng point) {
     if (_contains(
@@ -338,6 +342,8 @@ class _OfflineTileDemoPageState extends State<OfflineTileDemoPage> {
                   tileDisplay: const TileDisplay.instantaneous(),
                   panBuffer: 1,
                 ),
+                if (widget.markers.isNotEmpty)
+                  MarkerLayer(markers: widget.markers),
                 if (location != null)
                   MarkerLayer(
                     markers: [

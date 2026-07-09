@@ -1,7 +1,9 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../../core/widgets/app_bottom_nav.dart';
 import '../../core/theme/app_colors.dart';
@@ -9,7 +11,7 @@ import '../assistant/assistant_screen.dart';
 import '../nearby/nearby_screen.dart';
 import 'info_register_screen.dart';
 import 'offline_tile_demo_page.dart';
-import 'widgets/danger_map_pin.dart';
+import 'widgets/category_map_pin.dart';
 import 'widgets/map_header.dart';
 import 'widgets/profile_drawer.dart';
 import 'widgets/survival_info_sheet.dart';
@@ -48,6 +50,15 @@ class _MapScreenState extends State<MapScreen> {
           '최신 여과 시스템을 도입하여 24시간 식수 적합 상태를 유지하고 있습니다. '
           '현재 대기 인원이 적어 즉시 이용이 가능합니다.',
     ),
+  ];
+
+  // TODO: SurvivalRepository의 x/y 좌표로 교체한다. 대구 도심 주변 더미 핀.
+  static final List<(MapPinCategory, LatLng)> _demoPins = [
+    (MapPinCategory.danger, const LatLng(35.8714, 128.6014)),
+    (MapPinCategory.water, const LatLng(35.8762, 128.5945)),
+    (MapPinCategory.medicine, const LatLng(35.8668, 128.6082)),
+    (MapPinCategory.shelter, const LatLng(35.8788, 128.6086)),
+    (MapPinCategory.food, const LatLng(35.8652, 128.5928)),
   ];
 
   final List<SurvivalSheetItem> _items = [..._demoItems];
@@ -104,14 +115,22 @@ class _MapScreenState extends State<MapScreen> {
       child: Stack(
         children: [
           // 오프라인 MBTiles 지도 (feature/offline-map-tile에서 가져옴)
-          // 컨트롤은 바텀 시트와 + 버튼 위로 띄운다.
-          const Positioned.fill(
+          // 컨트롤은 바텀 시트와 + 버튼 위로 띄우고, 핀은 지도 좌표에 고정한다.
+          Positioned.fill(
             child: OfflineTileDemoPage(
               controlsBottomInset: SurvivalInfoSheet.height + 73,
+              markers: [
+                for (final (category, point) in _demoPins)
+                  Marker(
+                    point: point,
+                    width: CategoryMapPin.pinWidth,
+                    height: CategoryMapPin.pinHeight,
+                    alignment: Alignment.topCenter,
+                    child: CategoryMapPin(category: category),
+                  ),
+              ],
             ),
           ),
-          // TODO: 핀 좌표는 prompts/04에서 SurvivalInfo.x/y 기반으로 배치한다.
-          const Positioned(left: 124, top: 99, child: DangerMapPin()),
           // + 버튼은 시트를 따라 움직이되 2행 높이까지만 올라간다.
           AnimatedBuilder(
             animation: _sheetController,
