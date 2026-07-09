@@ -25,6 +25,7 @@ class SurvivalInfoSheet extends StatelessWidget {
   const SurvivalInfoSheet({
     super.key,
     required this.items,
+    this.controller,
     this.expandedItem,
     this.onItemTap,
     this.onCollapse,
@@ -32,6 +33,9 @@ class SurvivalInfoSheet extends StatelessWidget {
   });
 
   final List<SurvivalSheetItem> items;
+
+  /// 목록 시트의 드래그 위치를 밖에서 관찰/제어할 때 사용한다.
+  final DraggableScrollableController? controller;
 
   /// null이면 목록, 값이 있으면 해당 항목의 상세를 보여준다.
   final SurvivalSheetItem? expandedItem;
@@ -97,6 +101,7 @@ class SurvivalInfoSheet extends StatelessWidget {
         final twoRowSize = sizeOf(height);
 
         return DraggableScrollableSheet(
+          controller: controller,
           initialChildSize: twoRowSize,
           minChildSize: oneRowSize,
           maxChildSize: 1,

@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -24,6 +26,8 @@ class _MapScreenState extends State<MapScreen> {
   static const List<String> _categories = ['식수', '식량', '의약품', '위험지역', '대피소'];
 
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final DraggableScrollableController _sheetController =
+      DraggableScrollableController();
 
   // TODO: prompts/04에서 SurvivalRepository와 연결한다. 지금은 피그마 데모 데이터.
   static const List<SurvivalSheetItem> _demoItems = [
@@ -49,6 +53,12 @@ class _MapScreenState extends State<MapScreen> {
 
   int _selectedCategory = 0;
   SurvivalSheetItem? _expandedItem;
+
+  @override
+  void dispose() {
+    _sheetController.dispose();
+    super.dispose();
+  }
 
   /// 정보 수정 버튼: 등록 화면을 수정 모드로 열고 결과를 목록/상세에 반영한다.
   Future<void> _editItem(SurvivalSheetItem item) async {
@@ -100,14 +110,25 @@ class _MapScreenState extends State<MapScreen> {
           ),
           // TODO: 핀 좌표는 prompts/04에서 SurvivalInfo.x/y 기반으로 배치한다.
           const Positioned(left: 124, top: 99, child: DangerMapPin()),
-          Positioned(
-            right: 20,
-            bottom: SurvivalInfoSheet.height + 13,
+          // + 버튼은 시트를 따라 움직이되 2행 높이까지만 올라간다.
+          AnimatedBuilder(
+            animation: _sheetController,
+            builder: (context, child) {
+              final sheetHeight = _sheetController.isAttached
+                  ? _sheetController.pixels
+                  : SurvivalInfoSheet.height;
+              return Positioned(
+                right: 20,
+                bottom: min(sheetHeight, SurvivalInfoSheet.height) + 13,
+                child: child!,
+              );
+            },
             child: _buildAddButton(),
           ),
           Positioned.fill(
             child: SurvivalInfoSheet(
               items: _items,
+              controller: _sheetController,
               expandedItem: _expandedItem,
               onItemTap: (item) => setState(() => _expandedItem = item),
               onCollapse: () => setState(() => _expandedItem = null),
