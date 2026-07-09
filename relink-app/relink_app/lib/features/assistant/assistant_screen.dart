@@ -40,6 +40,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
   /// 입력 패널(입력창+네비 영역) 높이 (피그마 21:521)
   static const double _bottomPanelHeight = 195;
 
+  /// 입력창 높이
+  static const double _inputRowHeight = 54;
+
   @override
   void dispose() {
     _inputController.dispose();
@@ -48,6 +51,12 @@ class _AssistantScreenState extends State<AssistantScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // 키보드가 올라오면 입력 패널을 키보드 위로 올린다.
+    // 네비게이션 바는 키보드 뒤에 가려지는 것이 자연스러워 그대로 둔다.
+    final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
+    final panelHeight =
+        keyboardInset > 0 ? _inputRowHeight + 28 + keyboardInset : _bottomPanelHeight;
+
     return Scaffold(
       backgroundColor: Colors.white,
       resizeToAvoidBottomInset: false,
@@ -61,8 +70,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 children: [
                   Positioned.fill(
                     child: ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(
-                        20, 20, 20, _bottomPanelHeight + 20),
+                      padding: EdgeInsets.fromLTRB(20, 20, 20, panelHeight + 20),
                       itemCount: _messages.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 10),
                       itemBuilder: (context, index) {
@@ -78,7 +86,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                     left: 0,
                     right: 0,
                     bottom: 0,
-                    child: _buildBottomPanel(),
+                    child: _buildBottomPanel(keyboardInset),
                   ),
                   Positioned(
                     left: 0,
@@ -127,10 +135,14 @@ class _AssistantScreenState extends State<AssistantScreen> {
     );
   }
 
-  Widget _buildBottomPanel() {
+  Widget _buildBottomPanel(double keyboardInset) {
+    // 키보드가 없으면 디자인 높이(195) 그대로, 있으면 입력창만 키보드 위 14px에 띄운다.
+    final bottomPadding = keyboardInset > 0
+        ? keyboardInset + 14
+        : _bottomPanelHeight - 14 - _inputRowHeight;
+
     return Container(
-      height: _bottomPanelHeight,
-      padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+      padding: EdgeInsets.fromLTRB(20, 14, 20, bottomPadding),
       decoration: const BoxDecoration(
         color: Colors.white,
         border: Border(top: BorderSide(color: Color(0xFFEBEBEB))),
@@ -140,7 +152,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
         children: [
           Expanded(
             child: Container(
-              height: 54,
+              height: _inputRowHeight,
               padding: const EdgeInsets.symmetric(horizontal: 21),
               decoration: BoxDecoration(
                 color: const Color(0xFFFAFAFA),
