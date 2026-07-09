@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -10,8 +12,11 @@ import 'widgets/radial_wave_loader.dart';
 /// 동기화 방식
 enum NearbySyncMode { bluetooth, qr }
 
+/// 탐색 진행 단계
+enum _NearbyPhase { idle, searching, found }
+
 /// 주변 기기 탐색 화면 (피그마 Frame 16, node 2:1324)
-/// 탐색 버튼을 누르면 로딩 화면(36:412)으로 전환된다.
+/// 탐색 버튼 → 로딩(36:412) → 기기 목록(32:588) 순서로 전환된다.
 class NearbyScreen extends StatefulWidget {
   const NearbyScreen({super.key});
 
@@ -21,12 +26,46 @@ class NearbyScreen extends StatefulWidget {
 
 class _NearbyScreenState extends State<NearbyScreen> {
   NearbySyncMode _syncMode = NearbySyncMode.bluetooth;
-  bool _isSearching = false;
+  _NearbyPhase _phase = _NearbyPhase.idle;
+  Timer? _searchTimer;
+  int _selectedDevice = 0;
+
+  // TODO: NearbyRepository.onEndpointFound로 실제 발견 기기를 채운다.
+  static const List<({String name, String id})> _demoDevices = [
+    (name: '유저 2', id: 'slkadfjo231'),
+    (name: '유저 2', id: 'slkadfjo231'),
+    (name: '유저 2', id: 'slkadfjo231'),
+    (name: '유저 2', id: 'slkadfjo231'),
+  ];
+
+  @override
+  void dispose() {
+    _searchTimer?.cancel();
+    super.dispose();
+  }
+
+  void _startSearching() {
+    setState(() => _phase = _NearbyPhase.searching);
+    // TODO: 실제 탐색 연결 전까지는 5초 뒤 데모 기기 목록을 보여준다.
+    _searchTimer = Timer(const Duration(seconds: 5), () {
+      if (mounted) setState(() => _phase = _NearbyPhase.found);
+    });
+  }
+
+  void _cancelSearching() {
+    _searchTimer?.cancel();
+    setState(() => _phase = _NearbyPhase.idle);
+  }
 
   @override
   Widget build(BuildContext context) {
-    if (_isSearching) {
-      return _buildSearchingScreen();
+    switch (_phase) {
+      case _NearbyPhase.searching:
+        return _buildSearchingScreen();
+      case _NearbyPhase.found:
+        return _buildFoundScreen();
+      case _NearbyPhase.idle:
+        break;
     }
 
     return Scaffold(
@@ -99,7 +138,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) setState(() => _isSearching = false);
+        if (!didPop) _cancelSearching();
       },
       child: Scaffold(
         backgroundColor: Colors.white,
@@ -134,11 +173,122 @@ class _NearbyScreenState extends State<NearbyScreen> {
     );
   }
 
+  /// 기기 목록 화면 (피그마 Frame 44, node 32:588)
+  /// 뒤로가기(제스처/화살표)는 탐색 대기 화면으로 돌아간다.
+  Widget _buildFoundScreen() {
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _cancelSearching();
+      },
+      child: Scaffold(
+        backgroundColor: Colors.white,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: Row(
+                  children: [
+                    GestureDetector(
+                      onTap: _cancelSearching,
+                      behavior: HitTestBehavior.opaque,
+                      child: SvgPicture.asset(
+                        'assets/icons/icon_back.svg',
+                        width: 18.67,
+                        height: 18.67,
+                      ),
+                    ),
+                    const SizedBox(width: 20),
+                    const Text(
+                      '주변 기기 탐색',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w500,
+                        height: 1.4,
+                        color: Colors.black,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        '주변 기기 발견',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w600,
+                          height: 1.4,
+                          color: Color(0xFF555555),
+                        ),
+                      ),
+                      const Text(
+                        '연결할 팀원을 선택하세요',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          height: 1.4,
+                          color: AppColors.textGuide,
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      for (var i = 0; i < _demoDevices.length; i++) ...[
+                        if (i > 0) const SizedBox(height: 10),
+                        _DeviceTile(
+                          name: _demoDevices[i].name,
+                          deviceId: _demoDevices[i].id,
+                          selected: i == _selectedDevice,
+                          onTap: () => setState(() => _selectedDevice = i),
+                        ),
+                      ],
+                      const Spacer(),
+                      _buildExchangeButton(),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildExchangeButton() {
+    return GestureDetector(
+      // TODO: 선택한 기기에 NearbyRepository.requestConnection을 보낸다.
+      onTap: () {},
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 16),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: AppColors.navCenterActive,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: const Text(
+          '교환 요청',
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w500,
+            height: 1.4,
+            color: Colors.white,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildDiscoverButton() {
     return GestureDetector(
-      // TODO: NearbyRepository.startDiscovery/startAdvertising과 연결하고
-      // endpoint를 찾으면 기기 목록 화면으로 전환한다.
-      onTap: () => setState(() => _isSearching = true),
+      onTap: _startSearching,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 14),
         decoration: BoxDecoration(
@@ -182,6 +332,61 @@ class _NearbyScreenState extends State<NearbyScreen> {
             onTap: () => setState(() => _syncMode = NearbySyncMode.qr),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 발견된 기기 한 줄 (피그마 36:347)
+class _DeviceTile extends StatelessWidget {
+  const _DeviceTile({
+    required this.name,
+    required this.deviceId,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String name;
+  final String deviceId;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFFEFF2FF) : const Color(0xFFFAFAFA),
+          border: selected
+              ? Border.all(color: AppColors.navCenterActive)
+              : null,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              name,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w500,
+                color: Color(0xFF6C6876),
+              ),
+            ),
+            Text(
+              deviceId,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w400,
+                color: Color(0xFF9D9AA3),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
