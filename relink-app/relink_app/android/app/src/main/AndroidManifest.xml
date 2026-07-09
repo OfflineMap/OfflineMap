@@ -13,6 +13,17 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- QR 스캔 (mobile_scanner) -->
     <uses-permission android:name="android.permission.CAMERA" />
+
+    <uses-feature
+        android:name="android.hardware.bluetooth_le"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.wifi"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+
     <application
         android:label="relink_app"
         android:name="${applicationName}"

@@ -57,6 +57,27 @@ void main() {
     expect(decoded.exchangeRequest!.sentAt, sentAt);
   });
 
+  test('encodes and decodes QR exchange request metadata', () {
+    final request = ExchangeRequestPayload(
+      senderDeviceId: 'device-b',
+      senderName: 'RELINK-654321',
+      sentAt: DateTime.utc(2026, 7, 10, 7),
+      exchangeMode: 'QR',
+      exchangeToken: 'token-123',
+    );
+
+    final decoded = decodeNearbyBytes(
+      'endpoint-b',
+      Uint8List.fromList(utf8.encode(request.encode())),
+    );
+
+    expect(decoded.error, isNull);
+    expect(decoded.exchangeRequest, isNotNull);
+    expect(decoded.exchangeRequest!.isQrExchange, isTrue);
+    expect(decoded.exchangeRequest!.exchangeMode, 'QR');
+    expect(decoded.exchangeRequest!.exchangeToken, 'token-123');
+  });
+
   test('encodes and decodes accepted exchange response payload', () {
     final sentAt = DateTime.utc(2026, 7, 9, 8);
     final response = ExchangeResponsePayload(
