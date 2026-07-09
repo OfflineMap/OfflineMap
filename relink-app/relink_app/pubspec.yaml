@@ -45,6 +45,10 @@ dependencies:
   flutter_svg: ^2.3.0
   qr_flutter: ^4.1.0
   mobile_scanner: ^7.2.0
+  flutter_map: ^8.3.1
+  flutter_map_mbtiles: ^1.0.4
+  latlong2: ^0.9.1
+  sqlite3_flutter_libs: ^0.5.42
 
 dev_dependencies:
   flutter_test:
@@ -70,6 +74,7 @@ flutter:
 
   assets:
     - assets/maps/demo_map.png
+    - assets/maps/demo.mbtiles
     - assets/icons/
 
   fonts:
