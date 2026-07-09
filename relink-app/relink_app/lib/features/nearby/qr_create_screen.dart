@@ -1,45 +1,33 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/back_title_header.dart';
-import '../../data/local/device_identity_store.dart';
-import '../../data/local/hive_boxes.dart';
-import '../../data/sync/payload_codec.dart';
+import 'nearby_controller.dart';
 
 /// QR 생성 화면 (피그마 Frame 49, node 33:233)
-/// 이 기기의 payload를 QR로 표시하고 1분 유효 시간을 카운트다운한다.
-class QrCreateScreen extends StatefulWidget {
+/// 이 기기의 QR 초대장(RelinkQrInvite)을 표시하고 1분마다 새로 갱신한다.
+/// 상대 기기가 스캔하면 Nearby 연결이 시작되고 실제 동기화는 블루투스로 진행된다.
+class QrCreateScreen extends ConsumerStatefulWidget {
   const QrCreateScreen({super.key});
 
   @override
-  State<QrCreateScreen> createState() => _QrCreateScreenState();
+  ConsumerState<QrCreateScreen> createState() => _QrCreateScreenState();
 }
 
-class _QrCreateScreenState extends State<QrCreateScreen> {
+class _QrCreateScreenState extends ConsumerState<QrCreateScreen> {
   static const int _validSeconds = 60;
 
-  String? _qrData;
   int _remainingSeconds = _validSeconds;
   Timer? _countdownTimer;
 
   @override
   void initState() {
     super.initState();
-    _generatePayload();
-    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) return;
-      setState(() {
-        _remainingSeconds--;
-        if (_remainingSeconds <= 0) {
-          // 유효 시간이 끝나면 payload를 새로 만들어 다시 1분을 센다.
-          _remainingSeconds = _validSeconds;
-          _generatePayload();
-        }
-      });
-    });
+    _createFirstInvite();
   }
 
   @override
@@ -48,18 +36,32 @@ class _QrCreateScreenState extends State<QrCreateScreen> {
     super.dispose();
   }
 
-  Future<void> _generatePayload() async {
-    // TODO: FULL_SYNC payload로 확장한다. 지금은 연결 검증용 hello payload.
-    try {
-      final deviceId =
-          await DeviceIdentityStore(HiveBoxes.appMeta).getOrCreateDeviceId();
-      if (!mounted) return;
-      setState(() => _qrData = const PayloadCodec().encodeHello(deviceId));
-    } on StateError {
-      // Hive 미초기화(테스트 등) 시 데모 문자열로 대체한다.
-      if (!mounted) return;
-      setState(() => _qrData = 'relink-demo');
+  /// 권한을 요청한 뒤 첫 초대장을 만들고 갱신 타이머를 시작한다.
+  Future<void> _createFirstInvite() async {
+    final controller = ref.read(nearbyControllerProvider);
+    await controller.requestPermissions();
+    if (!mounted) return;
+    if (!(controller.permissionSnapshot?.canUseNearby ?? false)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(controller.permissionSummary)),
+      );
+      return;
     }
+
+    await controller.createQrInvite();
+    if (!mounted) return;
+
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() {
+        _remainingSeconds--;
+        if (_remainingSeconds <= 0) {
+          // 유효 시간이 끝나면 새 초대장(새 토큰)으로 다시 1분을 센다.
+          _remainingSeconds = _validSeconds;
+          unawaited(ref.read(nearbyControllerProvider).createQrInvite());
+        }
+      });
+    });
   }
 
   String get _timerLabel {
@@ -70,6 +72,8 @@ class _QrCreateScreenState extends State<QrCreateScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final qrData = ref.watch(nearbyControllerProvider).activeQrInviteText;
+
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
@@ -125,12 +129,12 @@ class _QrCreateScreenState extends State<QrCreateScreen> {
                       borderRadius: BorderRadius.circular(30),
                     ),
                     child: Center(
-                      child: _qrData == null
+                      child: qrData == null
                           ? const SizedBox.square(dimension: 274)
                           : Container(
                               color: Colors.white,
                               child: QrImageView(
-                                data: _qrData!,
+                                data: qrData,
                                 version: QrVersions.auto,
                                 size: 274,
                                 padding: const EdgeInsets.all(16),

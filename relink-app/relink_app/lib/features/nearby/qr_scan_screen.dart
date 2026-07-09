@@ -1,28 +1,24 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/back_title_header.dart';
-import '../../data/local/hive_boxes.dart';
-import '../../data/local/local_survival_store.dart';
-import '../../data/sync/merge_policy.dart';
-import '../../data/sync/payload_codec.dart';
-import '../../data/sync/sync_manager.dart';
-import '../../services/trust_score_service.dart';
+import '../qr/qr_invite.dart';
+import 'nearby_controller.dart';
 
 /// QR 스캔 화면 (피그마 Frame 55, node 32:891 / 52:390)
 /// 카메라에 QR이 잡히면 프레임과 셔터 버튼이 파란색으로 활성화되고,
-/// 버튼을 누르면 payload를 병합한다.
-class QrScanScreen extends StatefulWidget {
+/// 버튼을 누르면 초대장의 기기를 Nearby로 탐색해 연결·동기화를 시작한다.
+class QrScanScreen extends ConsumerStatefulWidget {
   const QrScanScreen({super.key});
 
   @override
-  State<QrScanScreen> createState() => _QrScanScreenState();
+  ConsumerState<QrScanScreen> createState() => _QrScanScreenState();
 }
 
-class _QrScanScreenState extends State<QrScanScreen> {
+class _QrScanScreenState extends ConsumerState<QrScanScreen> {
   final MobileScannerController _controller = MobileScannerController();
-  static const PayloadCodec _codec = PayloadCodec();
 
   String? _detectedRaw;
 
@@ -42,33 +38,30 @@ class _QrScanScreenState extends State<QrScanScreen> {
     }
   }
 
-  /// 스캔 버튼 동작: 잡힌 QR payload를 decode해 로컬 DB에 병합한다.
-  Future<void> _applyDetectedPayload() async {
+  /// 스캔 버튼 동작: 잡힌 QR 초대장을 컨트롤러에 넘겨
+  /// 초대한 기기를 Nearby로 탐색·연결한다. 결과 처리는 앱 루트 리스너가 담당한다.
+  Future<void> _applyDetectedInvite() async {
     final raw = _detectedRaw;
     if (raw == null) return;
 
-    switch (_codec.decode(raw)) {
-      case HelloDecoded(:final senderDeviceId):
-        _showMessage('연결 확인 QR을 받았습니다 ($senderDeviceId)');
-        if (mounted) Navigator.of(context).pop();
-      case SyncDecoded(:final payload, :final skippedItemCount):
-        final store = LocalSurvivalStore(HiveBoxes.survivalInfos);
-        const trust = TrustScoreService();
-        final manager = SyncManager(
-          store: store,
-          mergePolicy: MergePolicy(recomputeTrust: trust.recompute),
-          codec: _codec,
-        );
-        final result = await manager.applyIncoming(payload);
-        _showMessage(
-          '생존 정보 ${result.added + result.updated}건을 동기화했습니다'
-          '${skippedItemCount > 0 ? ' (제외 $skippedItemCount건)' : ''}',
-        );
-        if (mounted) Navigator.of(context).pop();
-      case DecodeFailure():
-        _showMessage('유효하지 않은 QR입니다');
-        setState(() => _detectedRaw = null);
+    try {
+      RelinkQrInvite.decode(raw);
+    } on FormatException {
+      _showMessage('유효하지 않은 QR입니다');
+      setState(() => _detectedRaw = null);
+      return;
     }
+
+    final controller = ref.read(nearbyControllerProvider);
+    await controller.requestPermissions();
+    if (!mounted) return;
+    if (!(controller.permissionSnapshot?.canUseNearby ?? false)) {
+      _showMessage(controller.permissionSummary);
+      return;
+    }
+
+    await controller.handleQrInviteScanned(raw);
+    if (mounted) Navigator.of(context).pop();
   }
 
   void _showMessage(String message) {
@@ -161,7 +154,7 @@ class _QrScanScreenState extends State<QrScanScreen> {
         ),
       ),
       child: GestureDetector(
-        onTap: detected ? _applyDetectedPayload : null,
+        onTap: detected ? _applyDetectedInvite : null,
         child: Container(
           width: 64,
           height: 64,
