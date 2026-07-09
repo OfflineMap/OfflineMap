@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:geolocator/geolocator.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/back_title_header.dart';
 import '../../data/models/survival_info.dart';
 import '../../data/repositories/survival_repository.dart';
+import 'geo_xy.dart';
 import 'widgets/category_map_pin.dart';
 
 /// 정보 등록 화면 (피그마 Frame 34, node 21:284)
@@ -74,6 +76,23 @@ class _InfoRegisterScreenState extends State<InfoRegisterScreen> {
     super.dispose();
   }
 
+  /// 현재 GPS 위치를 정규화 좌표로 바꾼다. 위치를 얻지 못하면 지도 중앙을 쓴다.
+  Future<(double, double)> _currentXY() async {
+    try {
+      final position = await Geolocator.getLastKnownPosition() ??
+          await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.high,
+              timeLimit: Duration(seconds: 5),
+            ),
+          );
+      final xy = xyFromLatLng(position.latitude, position.longitude);
+      return (xy.x, xy.y);
+    } on Object {
+      return (0.5, 0.5);
+    }
+  }
+
   Future<void> _submit() async {
     final title = _titleController.text.trim();
     final description = _descriptionController.text.trim();
@@ -89,8 +108,10 @@ class _InfoRegisterScreenState extends State<InfoRegisterScreen> {
     final type = _typeFor(_categories[_selectedCategory]);
     final status = _statuses[_selectedStatus];
     final existing = widget.editInfo;
-    final x = existing?.x ?? 0.5;
-    final y = existing?.y ?? 0.5;
+    // 새 정보는 현재 GPS 위치에 핀이 고정되도록 좌표를 저장한다.
+    final (x, y) = existing != null
+        ? (existing.x, existing.y)
+        : await _currentXY();
 
     final saved = existing == null
         ? await widget.repository.createInfo(

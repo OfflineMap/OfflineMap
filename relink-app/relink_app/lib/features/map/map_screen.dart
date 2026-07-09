@@ -16,6 +16,7 @@ import '../../data/repositories/survival_repository.dart';
 import '../../services/trust_score_service.dart';
 import '../assistant/assistant_screen.dart';
 import '../nearby/nearby_screen.dart';
+import 'geo_xy.dart';
 import 'info_register_screen.dart';
 import 'offline_tile_demo_page.dart';
 import 'widgets/category_map_pin.dart';
@@ -270,8 +271,10 @@ class _MapScreenState extends State<MapScreen> {
       deviceId: deviceId,
     );
     if (!mounted) return;
-    _repository = repository;
-    _reloadInfos();
+    setState(() {
+      _repository = repository;
+      _reloadInfos();
+    });
     _watchSubscription = repository.watch().listen((_) {
       if (!mounted) return;
       setState(_reloadInfos);
@@ -356,14 +359,5 @@ class _MapScreenState extends State<MapScreen> {
     ).showSnackBar(const SnackBar(content: Text('정보가 삭제 처리되었습니다')));
   }
 
-  LatLng _pointFor(SurvivalInfo info) {
-    const south = 35.84;
-    const north = 35.90;
-    const west = 128.56;
-    const east = 128.65;
-    return LatLng(
-      south + (north - south) * info.y,
-      west + (east - west) * info.x,
-    );
-  }
+  LatLng _pointFor(SurvivalInfo info) => latLngFromXY(info.x, info.y);
 }
