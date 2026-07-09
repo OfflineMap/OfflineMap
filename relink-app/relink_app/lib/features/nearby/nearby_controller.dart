@@ -105,6 +105,9 @@ class NearbyController extends ChangeNotifier {
   String? _pendingOutgoingExchangeEndpointId;
   String? _pendingOutgoingExchangeMode;
   String? _pendingOutgoingExchangeToken;
+
+  static const int _maxConnectRetries = 2;
+  int _connectRetriesLeft = 0;
   Timer? _qrDiscoveryTimer;
   final _survivalSyncSentEndpointIds = <String>{};
 
@@ -355,16 +358,35 @@ class NearbyController extends ChangeNotifier {
       }
 
       isConnecting = true;
-      final requested = await _repository.connect(
-        deviceName: deviceName,
-        endpointId: endpointId,
-      );
+      _connectRetriesLeft = _maxConnectRetries;
+      final requested = await _connectWithRetry(endpointId);
       if (!requested) {
         isConnecting = false;
         exchangeStatus = NearbyExchangeStatus.failed;
         lastError = 'Connection request failed.';
       }
     });
+  }
+
+  /// 연결 요청 전 탐색을 멈춰 블루투스 소켓 경합을 줄이고,
+  /// 실패하면 잠시 후 한 번 더 시도한다.
+  Future<bool> _connectWithRetry(String endpointId) async {
+    if (isDiscovering) {
+      await _repository.stopDiscovery();
+      isDiscovering = false;
+    }
+    var requested = await _repository.connect(
+      deviceName: deviceName,
+      endpointId: endpointId,
+    );
+    if (!requested) {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      requested = await _repository.connect(
+        deviceName: deviceName,
+        endpointId: endpointId,
+      );
+    }
+    return requested;
   }
 
   Future<void> acceptExchangeRequest() async {
@@ -563,9 +585,31 @@ class NearbyController extends ChangeNotifier {
             unawaited(_sendExchangeRequestPayload(endpointId));
           }
         } else {
-          exchangeStatus = NearbyExchangeStatus.failed;
-          lastError = 'Connection ${event.status?.name.toLowerCase()}';
-          _addLog(lastError!);
+          // 블루투스 소켓 경합 등으로 연결 초기화가 끊기는 경우가 있어
+          // 진행 중이던 교환 요청이면 잠시 후 재시도한다.
+          final endpointId = event.endpointId;
+          if (endpointId != null &&
+              _pendingOutgoingExchangeEndpointId == endpointId &&
+              _connectRetriesLeft > 0) {
+            _connectRetriesLeft--;
+            isConnecting = true;
+            _addLog('connection failed, retrying: $endpointId');
+            unawaited(() async {
+              await Future<void>.delayed(const Duration(seconds: 1));
+              if (_pendingOutgoingExchangeEndpointId != endpointId) return;
+              final requested = await _connectWithRetry(endpointId);
+              if (!requested) {
+                isConnecting = false;
+                exchangeStatus = NearbyExchangeStatus.failed;
+                lastError = 'Connection request failed.';
+                notifyListeners();
+              }
+            }());
+          } else {
+            exchangeStatus = NearbyExchangeStatus.failed;
+            lastError = 'Connection ${event.status?.name.toLowerCase()}';
+            _addLog(lastError!);
+          }
         }
         break;
       case NearbyEventType.disconnected:
@@ -791,10 +835,8 @@ class NearbyController extends ChangeNotifier {
     exchangeStatus = NearbyExchangeStatus.requesting;
     notifyListeners();
 
-    final requested = await _repository.connect(
-      deviceName: deviceName,
-      endpointId: endpointId,
-    );
+    _connectRetriesLeft = _maxConnectRetries;
+    final requested = await _connectWithRetry(endpointId);
     if (!requested) {
       isConnecting = false;
       _pendingOutgoingExchangeEndpointId = null;
