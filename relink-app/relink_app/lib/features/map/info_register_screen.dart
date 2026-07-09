@@ -191,8 +191,9 @@ class _InfoRegisterScreenState extends State<InfoRegisterScreen> {
                   category.icon,
                   width: category.iconWidth,
                   height: category.iconHeight,
+                  // 카테고리 타일에서는 핀 색과 무관하게 파란색으로 통일한다.
                   colorFilter: ColorFilter.mode(
-                    selected ? Colors.white : category.background,
+                    selected ? Colors.white : const Color(0xFF256DF0),
                     BlendMode.srcIn,
                   ),
                 ),
