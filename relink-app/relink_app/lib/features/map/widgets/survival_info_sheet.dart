@@ -9,126 +9,302 @@ class SurvivalSheetItem {
     required this.title,
     required this.statusLabel,
     required this.address,
+    this.description = '',
   });
 
   final String title;
   final String statusLabel;
   final String address;
+  final String description;
 }
 
-/// 지도 아래 생존 정보 목록 시트 (피그마 2:1278)
+/// 지도 아래 생존 정보 시트 (목록: 피그마 2:1278, 상세: 43:324)
+/// 항목을 탭하면 상세로 펼쳐지고, 아래로 드래그하면 목록으로 돌아간다.
 class SurvivalInfoSheet extends StatelessWidget {
-  const SurvivalInfoSheet({super.key, required this.items});
+  const SurvivalInfoSheet({
+    super.key,
+    required this.items,
+    this.expandedItem,
+    this.onItemTap,
+    this.onCollapse,
+  });
 
   final List<SurvivalSheetItem> items;
 
+  /// null이면 목록, 값이 있으면 해당 항목의 상세를 보여준다.
+  final SurvivalSheetItem? expandedItem;
+  final ValueChanged<SurvivalSheetItem>? onItemTap;
+  final VoidCallback? onCollapse;
+
   static const double height = 260;
+  static const double expandedHeight = 480;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: height,
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 8),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.only(
-          topLeft: Radius.circular(50),
-          topRight: Radius.circular(50),
+    final expanded = expandedItem != null;
+
+    return GestureDetector(
+      onVerticalDragUpdate: expanded
+          ? (details) {
+              if (details.delta.dy > 8) onCollapse?.call();
+            }
+          : null,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOutCubic,
+        height: expanded ? expandedHeight : height,
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(30, 8, 30, 20),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.only(
+            topLeft: Radius.circular(50),
+            topRight: Radius.circular(50),
+          ),
         ),
-      ),
-      child: Column(
-        children: [
-          Container(
-            width: 50,
-            height: 3,
-            decoration: BoxDecoration(
-              color: AppColors.sheetHandle,
-              borderRadius: BorderRadius.circular(2),
+        child: Column(
+          children: [
+            Container(
+              width: 50,
+              height: 3,
+              decoration: BoxDecoration(
+                color: AppColors.sheetHandle,
+                borderRadius: BorderRadius.circular(2),
+              ),
             ),
-          ),
-          const SizedBox(height: 25),
-          Expanded(
-            child: ListView.separated(
-              padding: EdgeInsets.zero,
-              physics: const ClampingScrollPhysics(),
-              itemCount: items.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 20),
-              itemBuilder: (context, index) =>
-                  _SurvivalInfoTile(item: items[index]),
+            const SizedBox(height: 25),
+            Expanded(
+              child: expanded
+                  ? _SurvivalInfoDetail(item: expandedItem!)
+                  : ListView.separated(
+                      padding: EdgeInsets.zero,
+                      physics: const ClampingScrollPhysics(),
+                      itemCount: items.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 20),
+                      itemBuilder: (context, index) => _SurvivalInfoTile(
+                        item: items[index],
+                        onTap: onItemTap,
+                      ),
+                    ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
-class _SurvivalInfoTile extends StatelessWidget {
-  const _SurvivalInfoTile({required this.item});
+/// 항목 상세 뷰 (피그마 43:324)
+class _SurvivalInfoDetail extends StatelessWidget {
+  const _SurvivalInfoDetail({required this.item});
 
   final SurvivalSheetItem item;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(10),
-      child: Row(
-        children: [
-          Container(
-            width: 60,
-            height: 60,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: AppColors.primary,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: SvgPicture.asset(
-              'assets/icons/icon_water.svg',
-              width: 20,
-              height: 25,
-            ),
-          ),
-          const SizedBox(width: 20),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        item.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w500,
-                          height: 24 / 16,
-                          color: AppColors.textTitle,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const _CategoryIconTile(),
+            const SizedBox(width: 20),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          item.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w500,
+                            height: 24 / 18,
+                            color: AppColors.textTitle,
+                          ),
                         ),
                       ),
+                      const SizedBox(width: 10),
+                      _StatusChip(label: item.statusLabel),
+                    ],
+                  ),
+                  Text(
+                    item.address,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w400,
+                      height: 21 / 14,
+                      color: AppColors.textSecondary,
                     ),
-                    const SizedBox(width: 10),
-                    _StatusChip(label: item.statusLabel),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 25),
+        const Text(
+          '상세 설명',
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+            height: 1.4,
+            color: AppColors.textGuide,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          item.description,
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w500,
+            height: 1.4,
+            color: Color(0xFF4C4546),
+          ),
+        ),
+        const Spacer(),
+        Row(
+          children: [
+            // TODO: 정보 수정 화면과 연결한다.
+            Container(
+              width: 110,
+              height: 56,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                border: Border.all(color: AppColors.navCenterActive),
+                borderRadius: BorderRadius.circular(24),
+              ),
+              child: const Text(
+                '정보 수정',
+                style: TextStyle(
+                  fontSize: 16,
+                  height: 24 / 16,
+                  color: AppColors.navCenterActive,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            // TODO: 경로 안내와 연결한다.
+            Expanded(
+              child: Container(
+                height: 56,
+                decoration: BoxDecoration(
+                  color: AppColors.navCenterActive,
+                  borderRadius: BorderRadius.circular(24),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    SvgPicture.asset(
+                      'assets/icons/icon_navigate.svg',
+                      width: 14.67,
+                      height: 17.42,
+                    ),
+                    const SizedBox(width: 8),
+                    const Text(
+                      '경로 안내 시작',
+                      style: TextStyle(
+                        fontSize: 16,
+                        height: 24 / 16,
+                        color: Colors.white,
+                      ),
+                    ),
                   ],
                 ),
-                Text(
-                  item.address,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w400,
-                    height: 21 / 12,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _SurvivalInfoTile extends StatelessWidget {
+  const _SurvivalInfoTile({required this.item, this.onTap});
+
+  final SurvivalSheetItem item;
+  final ValueChanged<SurvivalSheetItem>? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap == null ? null : () => onTap!(item),
+      behavior: HitTestBehavior.opaque,
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: Row(
+          children: [
+            const _CategoryIconTile(),
+            const SizedBox(width: 20),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          item.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w500,
+                            height: 24 / 16,
+                            color: AppColors.textTitle,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      _StatusChip(label: item.statusLabel),
+                    ],
+                  ),
+                  Text(
+                    item.address,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w400,
+                      height: 21 / 12,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CategoryIconTile extends StatelessWidget {
+  const _CategoryIconTile();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 60,
+      height: 60,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: AppColors.primary,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: SvgPicture.asset(
+        'assets/icons/icon_water.svg',
+        width: 20,
+        height: 25,
       ),
     );
   }

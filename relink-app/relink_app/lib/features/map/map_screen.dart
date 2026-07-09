@@ -28,15 +28,22 @@ class _MapScreenState extends State<MapScreen> {
       title: '성수 대피소 급수지',
       statusLabel: '좋음',
       address: '서울특별시 성동구 성수동 123-45',
+      description: '성수역 3번 출구에서 도보 5분 거리에 위치한 공식 대피소 내 급수지입니다. '
+          '최신 여과 시스템을 도입하여 24시간 식수 적합 상태를 유지하고 있습니다. '
+          '현재 대기 인원이 적어 즉시 이용이 가능합니다.',
     ),
     SurvivalSheetItem(
       title: '성수 대피소 급수지',
       statusLabel: '좋음',
       address: '서울특별시 성동구 성수동 123-45',
+      description: '성수역 3번 출구에서 도보 5분 거리에 위치한 공식 대피소 내 급수지입니다. '
+          '최신 여과 시스템을 도입하여 24시간 식수 적합 상태를 유지하고 있습니다. '
+          '현재 대기 인원이 적어 즉시 이용이 가능합니다.',
     ),
   ];
 
   int _selectedCategory = 0;
+  SurvivalSheetItem? _expandedItem;
 
   @override
   Widget build(BuildContext context) {
@@ -80,27 +87,34 @@ class _MapScreenState extends State<MapScreen> {
             left: 0,
             right: 0,
             bottom: 0,
-            child: SurvivalInfoSheet(items: _demoItems),
+            child: SurvivalInfoSheet(
+              items: _demoItems,
+              expandedItem: _expandedItem,
+              onItemTap: (item) => setState(() => _expandedItem = item),
+              onCollapse: () => setState(() => _expandedItem = null),
+            ),
           ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 31,
-            child: Center(
-              child: AppBottomNav(
-                onCenterTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const NearbyScreen(),
+          // 상세 시트가 열리면 하단 네비를 숨겨 버튼이 가려지지 않게 한다.
+          if (_expandedItem == null)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 31,
+              child: Center(
+                child: AppBottomNav(
+                  onCenterTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const NearbyScreen(),
+                    ),
                   ),
-                ),
-                onAssistantTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const AssistantScreen(),
+                  onAssistantTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const AssistantScreen(),
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );
