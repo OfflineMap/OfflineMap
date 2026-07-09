@@ -58,8 +58,8 @@ class _RadialWavePainter extends CustomPainter {
     final center = size.center(Offset.zero);
     final side = math.min(size.width, size.height);
     final innerRadius = side * 0.30;
-    final minLength = side * 0.045;
-    final maxExtra = side * 0.155;
+    final minLength = side * 0.025;
+    final maxExtra = side * 0.185;
 
     final paint = Paint()
       ..color = color
@@ -75,9 +75,9 @@ class _RadialWavePainter extends CustomPainter {
       // 위상이 서로 다른 속도·방향으로 흐르므로 물결 봉우리들이
       // 천천히 돌면서 만나고 흩어져 불규칙해 보인다.
       final wave = 0.5 +
-          0.28 * math.sin(3 * angle + 2 * math.pi * t) +
-          0.16 * math.sin(5 * angle - 2 * math.pi * t * 2) +
-          0.08 * math.sin(8 * angle + 2 * math.pi * t * 3);
+          0.38 * math.sin(3 * angle + 2 * math.pi * t) +
+          0.22 * math.sin(5 * angle - 2 * math.pi * t * 2) +
+          0.10 * math.sin(8 * angle + 2 * math.pi * t * 3);
 
       final length = minLength + maxExtra * wave.clamp(0.0, 1.0);
 
