@@ -361,9 +361,10 @@ class _DeviceTile extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
         decoration: BoxDecoration(
           color: selected ? const Color(0xFFEFF2FF) : const Color(0xFFFAFAFA),
-          border: selected
-              ? Border.all(color: AppColors.navCenterActive)
-              : null,
+          // 비선택도 투명 테두리를 둬서 선택 시 크기가 변하지 않게 한다.
+          border: Border.all(
+            color: selected ? AppColors.navCenterActive : Colors.transparent,
+          ),
           borderRadius: BorderRadius.circular(20),
         ),
         child: Row(
