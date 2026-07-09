@@ -1,29 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../core/theme/app_colors.dart';
-
-/// 알림 항목 데모 데이터
-class _ProfileNotification {
-  const _ProfileNotification({
-    required this.accepted,
-    required this.message,
-    required this.timeLabel,
-    this.detailLabel,
-    this.unread = false,
-  });
-
-  final bool accepted;
-  final String message;
-  final String timeLabel;
-  final String? detailLabel;
-
-  /// 안 읽은 알림은 회색 배경 카드로 표시한다.
-  final bool unread;
-}
+import '../../../data/local/hive_boxes.dart';
+import '../../../data/local/notification_store.dart';
 
 /// 햄버거 버튼으로 여는 프로필 패널 (피그마 32:796)
-/// 프로필 요약 + 교환 요청 알림 목록 + 로그아웃.
+/// 프로필 요약 + 교환/SOS 알림 목록 + 로그아웃.
 class ProfileDrawer extends StatefulWidget {
   const ProfileDrawer({super.key});
 
@@ -32,40 +17,47 @@ class ProfileDrawer extends StatefulWidget {
 }
 
 class _ProfileDrawerState extends State<ProfileDrawer> {
-  // TODO: 실제 알림 저장소와 연결한다. 지금은 피그마 데모 데이터.
-  static const Map<String, List<_ProfileNotification>> _notificationGroups = {
-    '방금 전': [
-      _ProfileNotification(
-        accepted: true,
-        message: '유저 2님이 정보 교환 요청을 수락했습니다.',
-        timeLabel: '2분 전',
-        detailLabel: '생존 정보 14건 동기화됨',
-        unread: true,
-      ),
-      _ProfileNotification(
-        accepted: false,
-        message: '유저 2님이 정보 교환 요청을 거절했습니다.',
-        timeLabel: '2분 전',
-        unread: true,
-      ),
-    ],
-    '오늘': [
-      _ProfileNotification(
-        accepted: true,
-        message: '유저 2님이 정보 교환 요청을 수락했습니다.',
-        timeLabel: '2분 전',
-        detailLabel: '생존 정보 14건 동기화됨',
-      ),
-      _ProfileNotification(
-        accepted: false,
-        message: '유저 2님이 정보 교환 요청을 거절했습니다.',
-        timeLabel: '2분 전',
-      ),
-    ],
-  };
+  late final NotificationStore _store;
+  StreamSubscription<void>? _watchSubscription;
+  List<AppNotification> _notifications = const [];
 
-  /// 모두 읽음을 누르면 안 읽은 알림 배경을 없앤다.
-  bool _allRead = false;
+  @override
+  void initState() {
+    super.initState();
+    _store = NotificationStore(HiveBoxes.notifications);
+    _notifications = _store.getAll();
+    _watchSubscription = _store.watch().listen((_) {
+      if (!mounted) return;
+      setState(() => _notifications = _store.getAll());
+    });
+  }
+
+  @override
+  void dispose() {
+    _watchSubscription?.cancel();
+    super.dispose();
+  }
+
+  /// 최근 10분/오늘/이전으로 묶는다 (피그마의 시간 그룹 라벨).
+  Map<String, List<AppNotification>> get _notificationGroups {
+    final now = DateTime.now();
+    final groups = <String, List<AppNotification>>{};
+    for (final notification in _notifications) {
+      final createdAt = notification.createdAt.toLocal();
+      final String group;
+      if (now.difference(createdAt) < const Duration(minutes: 10)) {
+        group = '방금 전';
+      } else if (createdAt.year == now.year &&
+          createdAt.month == now.month &&
+          createdAt.day == now.day) {
+        group = '오늘';
+      } else {
+        group = '이전';
+      }
+      groups.putIfAbsent(group, () => []).add(notification);
+    }
+    return groups;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -86,33 +78,42 @@ class _ProfileDrawerState extends State<ProfileDrawer> {
               _buildNotificationHeader(),
               const SizedBox(height: 15),
               Expanded(
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      for (final entry in _notificationGroups.entries) ...[
-                        Text(
-                          entry.key,
-                          style: const TextStyle(
-                            fontSize: 12,
+                child: _notifications.isEmpty
+                    ? const Center(
+                        child: Text(
+                          '아직 알림이 없습니다',
+                          style: TextStyle(
+                            fontSize: 14,
                             fontWeight: FontWeight.w500,
-                            height: 1.4,
                             color: AppColors.textGuide,
                           ),
                         ),
-                        const SizedBox(height: 5),
-                        for (final notification in entry.value) ...[
-                          _NotificationCard(
-                            notification: notification,
-                            unread: notification.unread && !_allRead,
-                          ),
-                          const SizedBox(height: 5),
-                        ],
-                        const SizedBox(height: 10),
-                      ],
-                    ],
-                  ),
-                ),
+                      )
+                    : SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (final entry
+                                in _notificationGroups.entries) ...[
+                              Text(
+                                entry.key,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  height: 1.4,
+                                  color: AppColors.textGuide,
+                                ),
+                              ),
+                              const SizedBox(height: 5),
+                              for (final notification in entry.value) ...[
+                                _NotificationCard(notification: notification),
+                                const SizedBox(height: 5),
+                              ],
+                              const SizedBox(height: 10),
+                            ],
+                          ],
+                        ),
+                      ),
               ),
               // TODO: 로그아웃 동작과 연결한다.
               Align(
@@ -249,7 +250,7 @@ class _ProfileDrawerState extends State<ProfileDrawer> {
           ),
         ),
         GestureDetector(
-          onTap: () => setState(() => _allRead = true),
+          onTap: () => unawaited(_store.markAllRead()),
           child: const Text(
             '모두 읽음',
             style: TextStyle(
@@ -266,24 +267,35 @@ class _ProfileDrawerState extends State<ProfileDrawer> {
 }
 
 class _NotificationCard extends StatelessWidget {
-  const _NotificationCard({required this.notification, required this.unread});
+  const _NotificationCard({required this.notification});
 
-  final _ProfileNotification notification;
-  final bool unread;
+  final AppNotification notification;
+
+  String get _timeLabel {
+    final elapsed = DateTime.now().difference(notification.createdAt.toLocal());
+    if (elapsed < const Duration(minutes: 1)) return '방금 전';
+    if (elapsed < const Duration(hours: 1)) return '${elapsed.inMinutes}분 전';
+    if (elapsed < const Duration(days: 1)) return '${elapsed.inHours}시간 전';
+    final local = notification.createdAt.toLocal();
+    return '${local.month.toString().padLeft(2, '0')}/'
+        '${local.day.toString().padLeft(2, '0')}';
+  }
 
   @override
   Widget build(BuildContext context) {
+    final detail = notification.detail;
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       decoration: BoxDecoration(
-        color: unread ? const Color(0xFFFAFAFA) : null,
+        color: notification.read ? null : const Color(0xFFFAFAFA),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Row(
         children: [
           SvgPicture.asset(
-            notification.accepted
+            notification.type == AppNotificationType.success
                 ? 'assets/icons/icon_notify_accept.svg'
                 : 'assets/icons/icon_notify_reject.svg',
             width: 30,
@@ -304,9 +316,7 @@ class _NotificationCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  notification.detailLabel == null
-                      ? notification.timeLabel
-                      : '${notification.timeLabel} · ${notification.detailLabel}',
+                  detail == null ? _timeLabel : '$_timeLabel · $detail',
                   style: const TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w500,

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 
+import 'data/local/hive_boxes.dart';
+import 'data/local/notification_store.dart';
 import 'features/map/map_screen.dart';
 import 'features/nearby/nearby_controller.dart';
 import 'features/nearby/widgets/exchange_request_dialog.dart';
@@ -30,6 +32,8 @@ class _RelinkAppState extends ConsumerState<RelinkApp> {
   bool _sosInFlight = false;
   String? _lastSosRequestId;
   late final ShakeDetector _shakeDetector;
+  final NotificationStore _notificationStore =
+      NotificationStore(HiveBoxes.notifications);
 
   @override
   void initState() {
@@ -145,6 +149,11 @@ class _RelinkAppState extends ConsumerState<RelinkApp> {
     final sosRequest = controller.incomingSosRequest;
     if (sosRequest != null && sosRequest.requestId != _lastSosRequestId) {
       _lastSosRequestId = sosRequest.requestId;
+      unawaited(_notificationStore.add(
+        type: AppNotificationType.sos,
+        message: '${sosRequest.senderName}님이 SOS를 보냈습니다',
+        detail: '지도의 SOS 탭에서 위치를 확인하세요',
+      ));
       unawaited(_showIncomingSosDialog(controller));
     }
 
@@ -156,24 +165,29 @@ class _RelinkAppState extends ConsumerState<RelinkApp> {
       case NearbyExchangeStatus.incomingRequest:
         _showIncomingRequestDialog(controller);
       case NearbyExchangeStatus.synced:
+        final message = _sosInFlight
+            ? 'SOS를 주변 기기에 전송했습니다'
+            : '정보 교환 성공! 생존 정보가 동기화되었습니다';
         _messengerKey.currentState?.showSnackBar(
-          SnackBar(
-            content: Text(
-              _sosInFlight
-                  ? 'SOS를 주변 기기에 전송했습니다'
-                  : '정보 교환 성공! 생존 정보가 동기화되었습니다',
-            ),
-          ),
+          SnackBar(content: Text(message)),
         );
+        unawaited(_notificationStore.add(
+          type: AppNotificationType.success,
+          message: message,
+        ));
         _sosInFlight = false;
       case NearbyExchangeStatus.failed:
         final error = controller.lastError;
         if (error != null) {
+          final message = _sosInFlight ? 'SOS 전송 실패' : '정보 교환 실패';
           _messengerKey.currentState?.showSnackBar(
-            SnackBar(
-              content: Text(_sosInFlight ? 'SOS 전송 실패: $error' : '교환 실패: $error'),
-            ),
+            SnackBar(content: Text('$message: $error')),
           );
+          unawaited(_notificationStore.add(
+            type: AppNotificationType.failure,
+            message: message,
+            detail: error,
+          ));
         }
         _sosInFlight = false;
       default:

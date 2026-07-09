@@ -11,12 +11,16 @@ class MapHeader extends StatelessWidget {
     required this.selectedIndex,
     required this.onCategorySelected,
     this.onMenuTap,
+    this.onSearchChanged,
   });
 
   final List<String> categories;
   final int selectedIndex;
   final ValueChanged<int> onCategorySelected;
   final VoidCallback? onMenuTap;
+
+  /// 검색어 입력 콜백. 목록/핀 필터링에 사용한다.
+  final ValueChanged<String>? onSearchChanged;
 
   static const List<BoxShadow> _headerShadow = [
     BoxShadow(
@@ -70,16 +74,27 @@ class MapHeader extends StatelessWidget {
             height: 22,
           ),
           const SizedBox(width: 16),
-          const Expanded(
-            child: Text(
-              '생존 정보를 입력해주세요',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
+          Expanded(
+            child: TextField(
+              onChanged: onSearchChanged,
+              textInputAction: TextInputAction.search,
+              style: const TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w500,
                 height: 1.2,
-                color: AppColors.textHint,
+                color: Colors.black,
+              ),
+              decoration: const InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+                contentPadding: EdgeInsets.zero,
+                hintText: '생존 정보를 입력해주세요',
+                hintStyle: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w500,
+                  height: 1.2,
+                  color: AppColors.textHint,
+                ),
               ),
             ),
           ),
@@ -111,40 +126,41 @@ class MapHeader extends StatelessWidget {
   }
 
   Widget _buildCategoryTabs() {
+    // 탭이 늘어나 화면 폭을 넘을 수 있어 가로 스크롤을 허용한다.
     return SizedBox(
       height: 54,
-      child: Row(
+      child: ListView(
+        scrollDirection: Axis.horizontal,
         children: [
           for (var i = 0; i < categories.length; i++)
-            Expanded(
-              child: GestureDetector(
-                onTap: () => onCategorySelected(i),
-                behavior: HitTestBehavior.opaque,
-                child: Container(
-                  decoration: BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(
-                        color: i == selectedIndex
-                            ? AppColors.tabIndicator
-                            : Colors.transparent,
-                        width: 3,
-                      ),
+            GestureDetector(
+              onTap: () => onCategorySelected(i),
+              behavior: HitTestBehavior.opaque,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(
+                      color: i == selectedIndex
+                          ? AppColors.tabIndicator
+                          : Colors.transparent,
+                      width: 3,
                     ),
                   ),
-                  child: Center(
-                    child: Text(
-                      categories[i],
-                      maxLines: 1,
-                      style: TextStyle(
-                        fontSize: 16,
-                        height: 1.4,
-                        fontWeight: i == selectedIndex
-                            ? FontWeight.w600
-                            : FontWeight.w400,
-                        color: i == selectedIndex
-                            ? AppColors.textTabActive
-                            : AppColors.textTabInactive,
-                      ),
+                ),
+                child: Center(
+                  child: Text(
+                    categories[i],
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: 16,
+                      height: 1.4,
+                      fontWeight: i == selectedIndex
+                          ? FontWeight.w600
+                          : FontWeight.w400,
+                      color: i == selectedIndex
+                          ? AppColors.textTabActive
+                          : AppColors.textTabInactive,
                     ),
                   ),
                 ),

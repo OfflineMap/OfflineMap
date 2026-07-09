@@ -203,9 +203,17 @@ class NearbyController extends ChangeNotifier {
     }
 
     await _run(() async {
-      final advertisingStarted = await _startPassiveAdvertising();
+      var advertisingStarted = await _startPassiveAdvertising();
+      if (!advertisingStarted) {
+        // 라디오가 꼬여 광고 등록이 실패할 수 있어 한 번 재시도한다.
+        await _repository.stopAdvertising();
+        isAdvertising = false;
+        await Future<void>.delayed(const Duration(seconds: 1));
+        advertisingStarted = await _startPassiveAdvertising();
+      }
       if (!advertisingStarted) {
         exchangeStatus = NearbyExchangeStatus.failed;
+        lastError = 'QR 수신 대기를 시작하지 못했습니다. 블루투스를 껐다 켜고 다시 시도해주세요.';
         return;
       }
 
