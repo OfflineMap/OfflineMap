@@ -24,6 +24,18 @@ class _RelinkAppState extends ConsumerState<RelinkApp> {
   NearbyExchangeStatus _lastStatus = NearbyExchangeStatus.idle;
   bool _requestDialogOpen = false;
 
+  @override
+  void initState() {
+    super.initState();
+    // 권한이 이미 있으면 앱 시작과 함께 수신 대기(광고)를 켜서
+    // 어느 화면에 있어도 교환 요청을 받을 수 있게 한다.
+    // 광고는 여기서 한 번 켠 뒤 유지된다 (재시작하면 endpoint ID가 바뀜).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(ref.read(nearbyControllerProvider).checkPermissions());
+    });
+  }
+
   void _onNearbyChanged(NearbyController controller) {
     final status = controller.exchangeStatus;
     if (status == _lastStatus) return;
