@@ -69,7 +69,8 @@ class SurvivalSheetItem {
       SurvivalInfoType.food => MapPinCategory.food,
       SurvivalInfoType.medicine => MapPinCategory.medicine,
       SurvivalInfoType.shelter => MapPinCategory.shelter,
-      SurvivalInfoType.danger || SurvivalInfoType.sos => MapPinCategory.danger,
+      SurvivalInfoType.danger => MapPinCategory.danger,
+      SurvivalInfoType.sos => MapPinCategory.sos,
     };
   }
 }
