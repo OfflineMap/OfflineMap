@@ -84,9 +84,11 @@ class _NearbyScreenState extends State<NearbyScreen> {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Text(
-                            '100m 이내 주변 기기를 탐색하려면 버튼을 눌러주세요',
-                            style: TextStyle(
+                          Text(
+                            _syncMode == NearbySyncMode.bluetooth
+                                ? '100m 이내 주변 기기를 탐색하려면 버튼을 눌러주세요'
+                                : 'QR을 생성하거나 스캔하려면 버튼을 눌러주세요',
+                            style: const TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w500,
                               height: 1.4,
@@ -94,7 +96,23 @@ class _NearbyScreenState extends State<NearbyScreen> {
                             ),
                           ),
                           const SizedBox(height: 20),
-                          _buildDiscoverButton(),
+                          if (_syncMode == NearbySyncMode.bluetooth)
+                            _PillButton(label: '주변 기기 탐색', onTap: _startSearching)
+                          else
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                // TODO: qr_flutter로 SyncPayload QR 생성 화면 연결
+                                _PillButton(label: '생성', onTap: () {}),
+                                const SizedBox(width: 10),
+                                // TODO: mobile_scanner로 QR 스캔 화면 연결
+                                _PillButton(
+                                  label: '스캔',
+                                  filled: false,
+                                  onTap: () {},
+                                ),
+                              ],
+                            ),
                         ],
                       ),
                     ),
@@ -264,7 +282,8 @@ class _NearbyScreenState extends State<NearbyScreen> {
   Widget _buildExchangeButton() {
     return GestureDetector(
       // TODO: 선택한 기기에 NearbyRepository.requestConnection을 보낸다.
-      onTap: () {},
+      // 지금은 데모 흐름으로 탐색 대기 화면으로 돌아간다.
+      onTap: _cancelSearching,
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 16),
@@ -278,28 +297,6 @@ class _NearbyScreenState extends State<NearbyScreen> {
           style: TextStyle(
             fontSize: 17,
             fontWeight: FontWeight.w500,
-            height: 1.4,
-            color: Colors.white,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDiscoverButton() {
-    return GestureDetector(
-      onTap: _startSearching,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 14),
-        decoration: BoxDecoration(
-          color: AppColors.navCenterActive,
-          borderRadius: BorderRadius.circular(28),
-        ),
-        child: const Text(
-          '주변 기기 탐색',
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
             height: 1.4,
             color: Colors.white,
           ),
@@ -332,6 +329,45 @@ class _NearbyScreenState extends State<NearbyScreen> {
             onTap: () => setState(() => _syncMode = NearbySyncMode.qr),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 파란 알약 버튼. [filled]가 false면 흰 배경에 파란 테두리 변형 (피그마 32:853)
+class _PillButton extends StatelessWidget {
+  const _PillButton({
+    required this.label,
+    required this.onTap,
+    this.filled = true,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+  final bool filled;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 14),
+        decoration: BoxDecoration(
+          color: filled ? AppColors.navCenterActive : Colors.white,
+          border: Border.all(
+            color: filled ? Colors.transparent : AppColors.navCenterActive,
+          ),
+          borderRadius: BorderRadius.circular(28),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            height: 1.4,
+            color: filled ? Colors.white : AppColors.navCenterActive,
+          ),
+        ),
       ),
     );
   }
