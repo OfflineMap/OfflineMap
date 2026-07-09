@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../core/theme/app_colors.dart';
@@ -8,9 +9,9 @@ import '../../core/widgets/app_bottom_nav.dart';
 import '../../core/widgets/back_title_header.dart';
 import '../../core/widgets/relink_header.dart';
 import '../assistant/assistant_screen.dart';
+import 'nearby_controller.dart';
 import 'qr_create_screen.dart';
 import 'qr_scan_screen.dart';
-import 'widgets/exchange_request_dialog.dart';
 import 'widgets/radial_wave_loader.dart';
 
 /// 동기화 방식
@@ -20,69 +21,73 @@ enum NearbySyncMode { bluetooth, qr }
 enum _NearbyPhase { idle, searching, found }
 
 /// 주변 기기 탐색 화면 (피그마 Frame 16, node 2:1324)
-/// 탐색 버튼 → 로딩(36:412) → 기기 목록(32:588) 순서로 전환된다.
-class NearbyScreen extends StatefulWidget {
+/// 탐색 버튼 → 로딩(36:412) → 기기 목록(32:588) 순서로 전환되고,
+/// 실제 탐색/교환은 NearbyController(블루투스)가 담당한다.
+class NearbyScreen extends ConsumerStatefulWidget {
   const NearbyScreen({super.key});
 
   @override
-  State<NearbyScreen> createState() => _NearbyScreenState();
+  ConsumerState<NearbyScreen> createState() => _NearbyScreenState();
 }
 
-class _NearbyScreenState extends State<NearbyScreen> {
+class _NearbyScreenState extends ConsumerState<NearbyScreen> {
   NearbySyncMode _syncMode = NearbySyncMode.bluetooth;
   _NearbyPhase _phase = _NearbyPhase.idle;
-  Timer? _searchTimer;
-  int _selectedDevice = 0;
 
-  // TODO: NearbyRepository.onEndpointFound로 실제 발견 기기를 채운다.
-  static const List<({String name, String id})> _demoDevices = [
-    (name: '유저 2', id: 'slkadfjo231'),
-    (name: '유저 2', id: 'slkadfjo231'),
-    (name: '유저 2', id: 'slkadfjo231'),
-    (name: '유저 2', id: 'slkadfjo231'),
-  ];
+  Future<void> _startSearching() async {
+    final controller = ref.read(nearbyControllerProvider);
+    final messenger = ScaffoldMessenger.of(context);
 
-  @override
-  void dispose() {
-    _searchTimer?.cancel();
-    super.dispose();
-  }
+    await controller.requestPermissions();
+    if (!(controller.permissionSnapshot?.canUseNearby ?? false)) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(controller.permissionSummary)),
+      );
+      return;
+    }
 
-  void _startSearching() {
-    setState(() => _phase = _NearbyPhase.searching);
-    // TODO: 실제 탐색 연결 전까지는 5초 뒤 데모 기기 목록을 보여준다.
-    _searchTimer = Timer(const Duration(seconds: 5), () {
-      if (mounted) setState(() => _phase = _NearbyPhase.found);
-    });
+    if (mounted) setState(() => _phase = _NearbyPhase.searching);
+    await controller.startDeviceSearch();
   }
 
   void _cancelSearching() {
-    _searchTimer?.cancel();
+    final controller = ref.read(nearbyControllerProvider);
+    unawaited(
+      controller.stopNearby().then(
+            // 탐색을 멈춰도 다른 기기의 요청은 받을 수 있게 광고는 다시 켠다.
+            (_) => controller.startPassiveAdvertising(),
+          ),
+    );
     setState(() => _phase = _NearbyPhase.idle);
   }
 
-  /// 교환 요청 데모 흐름: 요청을 보낸 뒤 수신자 입장으로 전환해
-  /// 지도 홈 위에 요청 수신 다이얼로그(36:639)를 띄운다.
   Future<void> _requestExchange() async {
-    // TODO: 선택한 기기에 NearbyRepository.requestConnection을 보낸다.
-    final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    _cancelSearching();
-    navigator.popUntil((route) => route.isFirst);
-    final accepted = await ExchangeRequestDialog.show(
-      navigator.context,
-      requesterName: '이도연',
-    );
-    if (accepted == true) {
-      // TODO: 수락 시 실제 동기화(SyncManager)를 시작한다.
-      messenger.showSnackBar(
-        const SnackBar(content: Text('정보 교환을 수락했습니다')),
-      );
+    // 선택한 기기로 연결 요청 → 상대 수락 시 양방향 동기화가 진행된다.
+    // 결과(synced/failed) 처리는 앱 루트 리스너가 담당한다.
+    await ref.read(nearbyControllerProvider).sendExchangeRequest();
+  }
+
+  /// 컨트롤러 상태 변화에 따라 화면 단계를 전환한다.
+  void _syncPhaseWithController(NearbyController controller) {
+    if (_phase == _NearbyPhase.searching && controller.endpoints.isNotEmpty) {
+      if (controller.selectedEndpointId == null) {
+        controller.selectEndpoint(controller.endpoints.first.id);
+      }
+      setState(() => _phase = _NearbyPhase.found);
+      return;
+    }
+    if (_phase != _NearbyPhase.idle &&
+        controller.exchangeStatus == NearbyExchangeStatus.synced) {
+      setState(() => _phase = _NearbyPhase.idle);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(nearbyControllerProvider, (_, controller) {
+      _syncPhaseWithController(controller);
+    });
+
     switch (_phase) {
       case _NearbyPhase.searching:
         return _buildSearchingScreen();
@@ -227,6 +232,9 @@ class _NearbyScreenState extends State<NearbyScreen> {
   /// 기기 목록 화면 (피그마 Frame 44, node 32:588)
   /// 뒤로가기(제스처/화살표)는 탐색 대기 화면으로 돌아간다.
   Widget _buildFoundScreen() {
+    final controller = ref.watch(nearbyControllerProvider);
+    final endpoints = controller.endpoints;
+
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -265,13 +273,15 @@ class _NearbyScreenState extends State<NearbyScreen> {
                         ),
                       ),
                       const SizedBox(height: 20),
-                      for (var i = 0; i < _demoDevices.length; i++) ...[
+                      for (var i = 0; i < endpoints.length; i++) ...[
                         if (i > 0) const SizedBox(height: 10),
                         _DeviceTile(
-                          name: _demoDevices[i].name,
-                          deviceId: _demoDevices[i].id,
-                          selected: i == _selectedDevice,
-                          onTap: () => setState(() => _selectedDevice = i),
+                          name: endpoints[i].name,
+                          deviceId: endpoints[i].id,
+                          selected:
+                              endpoints[i].id == controller.selectedEndpointId,
+                          onTap: () =>
+                              controller.selectEndpoint(endpoints[i].id),
                         ),
                       ],
                       const Spacer(),

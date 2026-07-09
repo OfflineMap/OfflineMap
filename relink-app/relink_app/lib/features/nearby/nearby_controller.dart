@@ -8,11 +8,19 @@ import 'package:nearby_connections/nearby_connections.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../core/permissions/nearby_permission_service.dart';
+import '../../data/local/hive_boxes.dart';
+import '../../data/local/local_survival_store.dart';
+import '../../data/repositories/hive_survival_info_exchange_source.dart';
 import '../../data/repositories/nearby_repository.dart';
 import '../../services/nearby_service.dart';
 
 final nearbyRepositoryProvider = Provider<NearbyRepositoryContract>((ref) {
-  final repository = NearbyRepository();
+  // 교환한 생존 정보가 로컬 Hive 저장소에 반영되도록 어댑터를 연결한다.
+  final repository = NearbyRepository(
+    survivalInfoSource: HiveSurvivalInfoExchangeSource(
+      store: LocalSurvivalStore(HiveBoxes.survivalInfos),
+    ),
+  );
   ref.onDispose(() {
     unawaited(repository.dispose());
   });
