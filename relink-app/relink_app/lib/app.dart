@@ -8,11 +8,13 @@ class RelinkApp extends StatelessWidget {
     this.documentsDirectoryLoader = loadDefaultDocumentsDirectory,
     this.tileProviderLoader,
     this.locationStreamLoader = loadDefaultLocationStream,
+    this.headingStreamLoader = loadDefaultHeadingStream,
   });
 
   final DocumentsDirectoryLoader documentsDirectoryLoader;
   final MbTilesTileProviderLoader? tileProviderLoader;
   final LocationStreamLoader locationStreamLoader;
+  final HeadingStreamLoader headingStreamLoader;
 
   @override
   Widget build(BuildContext context) {
@@ -24,6 +26,7 @@ class RelinkApp extends StatelessWidget {
           documentsDirectoryLoader: documentsDirectoryLoader,
           tileProviderLoader: tileProviderLoader,
           locationStreamLoader: locationStreamLoader,
+          headingStreamLoader: headingStreamLoader,
         ),
       ),
     );

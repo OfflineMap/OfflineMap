@@ -28,6 +28,12 @@ void main() {
     );
     expect(
       OfflineTileDemoPage.maxCoveredZoomFor(
+        const LatLng(35.6910, 128.4590),
+      ),
+      16,
+    );
+    expect(
+      OfflineTileDemoPage.maxCoveredZoomFor(
         const LatLng(37.5665, 126.9780),
       ),
       10,
@@ -50,6 +56,15 @@ void main() {
     expect(snapshots[0].point, const LatLng(35.8710, 128.6010));
     expect(snapshots[1].point, const LatLng(35.8720, 128.6020));
     expect(snapshots[2].point, const LatLng(35.8730, 128.6030));
+  });
+
+  test('uses compass heading before gps course heading', () {
+    const location = MapLocationSnapshot(
+      point: LatLng(35.8714, 128.6014),
+      heading: 90,
+    );
+
+    expect(location.withHeading(270).heading, 270);
   });
 
   testWidgets('shows an error screen when mbtiles loading fails',

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import math
+import io
 import sqlite3
 import struct
 import subprocess
@@ -8,13 +9,20 @@ import sys
 import zlib
 from pathlib import Path
 
+try:
+    from PIL import Image, ImageDraw
+except ImportError:
+    Image = None
+    ImageDraw = None
+
 
 PBF_PATH = Path("/Users/tndk/Downloads/south-korea-260708.osm.pbf")
-WORK_DIR = Path("/private/tmp/relink_osm_tiles")
+WORK_DIR = Path("/private/tmp/relink_osm_tiles_v2")
 OUTPUT_PATH = Path("assets/maps/demo.mbtiles")
 TILE_SIZE = 256
+RENDER_SCALE = 2
 KOREA_BBOX = (124.0, 33.0, 132.0, 39.5)
-DAEGU_BBOX = (128.43, 35.75, 128.77, 36.02)
+DAEGU_BBOX = (128.30, 35.55, 128.90, 36.10)
 DAEGU_CENTER = (128.6014, 35.8714)
 
 
@@ -82,7 +90,19 @@ def encode_png_rgb(width, height, pixels):
 
 class Canvas:
     def __init__(self, color=(238, 240, 233)):
-        self.pixels = list(color) * (TILE_SIZE * TILE_SIZE)
+        self.use_pillow = Image is not None and ImageDraw is not None
+        if self.use_pillow:
+            size = TILE_SIZE * RENDER_SCALE
+            self.image = Image.new("RGB", (size, size), color)
+            self.draw = ImageDraw.Draw(self.image)
+        else:
+            self.pixels = list(color) * (TILE_SIZE * TILE_SIZE)
+
+    def _scaled_points(self, points):
+        return [
+            (int(round(x * RENDER_SCALE)), int(round(y * RENDER_SCALE)))
+            for x, y in points
+        ]
 
     def set_pixel(self, x, y, color):
         if 0 <= x < TILE_SIZE and 0 <= y < TILE_SIZE:
@@ -92,6 +112,15 @@ class Canvas:
     def draw_line(self, points, width, color):
         if len(points) < 2:
             return
+        if self.use_pillow:
+            self.draw.line(
+                self._scaled_points(points),
+                fill=color,
+                width=max(1, int(round(width * RENDER_SCALE))),
+                joint="curve",
+            )
+            return
+
         brush = max(1, int(width))
         half = brush // 2
         for (x1, y1), (x2, y2) in zip(points, points[1:]):
@@ -108,6 +137,10 @@ class Canvas:
     def fill_polygon(self, points, color):
         if len(points) < 3:
             return
+        if self.use_pillow:
+            self.draw.polygon(self._scaled_points(points), fill=color)
+            return
+
         min_y = max(0, int(min(y for _, y in points)))
         max_y = min(TILE_SIZE - 1, int(max(y for _, y in points)))
         for y in range(min_y, max_y + 1):
@@ -127,6 +160,11 @@ class Canvas:
                     self.set_pixel(x, y, color)
 
     def to_png(self):
+        if self.use_pillow:
+            image = self.image.resize((TILE_SIZE, TILE_SIZE), Image.Resampling.LANCZOS)
+            output = io.BytesIO()
+            image.save(output, format="PNG", optimize=True)
+            return output.getvalue()
         return encode_png_rgb(TILE_SIZE, TILE_SIZE, self.pixels)
 
 

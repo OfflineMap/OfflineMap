@@ -13,12 +13,24 @@ import 'package:path_provider/path_provider.dart';
 typedef DocumentsDirectoryLoader = Future<Directory> Function();
 typedef MbTilesTileProviderLoader = Future<MbTilesTileProvider> Function();
 typedef LocationStreamLoader = Stream<MapLocationSnapshot> Function();
+typedef HeadingStreamLoader = Stream<double> Function();
 typedef LastKnownPositionLoader = Future<Position?> Function();
 typedef CurrentPositionLoader = Future<Position> Function();
 typedef PositionStreamLoader = Stream<Position> Function();
 
 Future<Directory> loadDefaultDocumentsDirectory() =>
     getApplicationDocumentsDirectory();
+
+Stream<double> loadDefaultHeadingStream() {
+  if (!Platform.isAndroid) {
+    return const Stream.empty();
+  }
+  return const EventChannel('relink/compass_heading')
+      .receiveBroadcastStream()
+      .where((event) => event is num)
+      .cast<num>()
+      .map((event) => event.toDouble());
+}
 
 Stream<MapLocationSnapshot> loadDefaultLocationStream() async* {
   final serviceEnabled = await Geolocator.isLocationServiceEnabled();
@@ -100,6 +112,13 @@ class MapLocationSnapshot {
   final double? heading;
 
   double get headingRadians => (heading ?? 0) * math.pi / 180;
+
+  MapLocationSnapshot withHeading(double? heading) {
+    return MapLocationSnapshot(
+      point: point,
+      heading: heading ?? this.heading,
+    );
+  }
 }
 
 class OfflineTileDemoPage extends StatefulWidget {
@@ -109,6 +128,7 @@ class OfflineTileDemoPage extends StatefulWidget {
     this.assetBundle,
     this.tileProviderLoader,
     this.locationStreamLoader = loadDefaultLocationStream,
+    this.headingStreamLoader = loadDefaultHeadingStream,
   });
 
   static const assetPath = 'assets/maps/demo.mbtiles';
@@ -118,10 +138,10 @@ class OfflineTileDemoPage extends StatefulWidget {
   static const minZoom = 6.0;
   static const maxZoom = 16.0;
   static const koreaMaxZoom = 10.0;
-  static const daeguMinLat = 35.75;
-  static const daeguMaxLat = 36.02;
-  static const daeguMinLon = 128.43;
-  static const daeguMaxLon = 128.77;
+  static const daeguMinLat = 35.55;
+  static const daeguMaxLat = 36.10;
+  static const daeguMinLon = 128.30;
+  static const daeguMaxLon = 128.90;
   static const koreaMinLat = 33.0;
   static const koreaMaxLat = 39.5;
   static const koreaMinLon = 124.0;
@@ -131,6 +151,7 @@ class OfflineTileDemoPage extends StatefulWidget {
   final AssetBundle? assetBundle;
   final MbTilesTileProviderLoader? tileProviderLoader;
   final LocationStreamLoader locationStreamLoader;
+  final HeadingStreamLoader headingStreamLoader;
 
   static double? maxCoveredZoomFor(LatLng point) {
     if (_contains(
@@ -174,6 +195,7 @@ class OfflineTileDemoPage extends StatefulWidget {
 class _OfflineTileDemoPageState extends State<OfflineTileDemoPage> {
   late final Future<MbTilesTileProvider> _tileProviderFuture;
   late final Stream<MapLocationSnapshot> _locationStream;
+  late final Stream<double> _headingStream;
   final MapController _mapController = MapController();
   MbTilesTileProvider? _tileProvider;
   MapLocationSnapshot? _lastLocation;
@@ -189,6 +211,7 @@ class _OfflineTileDemoPageState extends State<OfflineTileDemoPage> {
     _tileProviderFuture =
         widget.tileProviderLoader?.call() ?? _createTileProvider();
     _locationStream = widget.locationStreamLoader();
+    _headingStream = widget.headingStreamLoader();
   }
 
   @override
@@ -226,88 +249,109 @@ class _OfflineTileDemoPageState extends State<OfflineTileDemoPage> {
     return StreamBuilder<MapLocationSnapshot>(
       stream: _locationStream,
       builder: (context, locationSnapshot) {
-        final location = locationSnapshot.data;
-        if (location != null) {
-          _lastLocation = location;
-          _moveToLocationIfFollowing(location);
+        final rawLocation = locationSnapshot.data;
+        if (rawLocation != null) {
+          _lastLocation = rawLocation;
+          _moveToLocationIfFollowing(rawLocation);
         }
 
-        return Stack(
-          children: [
-            FutureBuilder<MbTilesTileProvider>(
-              future: _tileProviderFuture,
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return _OfflineMapError(error: snapshot.error);
-                }
+        return StreamBuilder<double>(
+          stream: _headingStream,
+          builder: (context, headingSnapshot) {
+            final location = rawLocation?.withHeading(headingSnapshot.data);
+            if (location != null) {
+              _lastLocation = location;
+            }
 
-                final tileProvider = snapshot.data;
-                if (tileProvider == null) {
-                  return const _OfflineMapLoading();
-                }
-
-                return FlutterMap(
-                  mapController: _mapController,
-                  options: MapOptions(
-                    initialCenter: OfflineTileDemoPage.initialCenter,
-                    initialZoom: OfflineTileDemoPage.initialZoom,
-                    minZoom: OfflineTileDemoPage.minZoom,
-                    maxZoom: OfflineTileDemoPage.maxZoom,
-                    backgroundColor: const Color(0xFFE8ECE2),
-                    onMapReady: () {
-                      _mapReady = true;
-                      final location = _lastLocation;
-                      if (location != null) {
-                        _moveToLocationIfFollowing(location);
-                      }
-                    },
-                    onPositionChanged: (camera, hasGesture) {
-                      _currentCenter = camera.center;
-                      _currentZoom = camera.zoom;
-                      if (hasGesture) {
-                        _followLocation = false;
-                      }
-                    },
-                  ),
-                  children: [
-                    TileLayer(
-                      tileProvider: tileProvider,
-                      minZoom: OfflineTileDemoPage.minZoom,
-                      maxZoom: OfflineTileDemoPage.maxZoom,
-                      minNativeZoom: OfflineTileDemoPage.minZoom.toInt(),
-                      maxNativeZoom: OfflineTileDemoPage.maxZoom.toInt(),
-                      tileDimension: 256,
-                      tileDisplay: const TileDisplay.instantaneous(),
-                      panBuffer: 1,
-                    ),
-                    if (location != null)
-                      MarkerLayer(
-                        markers: [
-                          Marker(
-                            point: location.point,
-                            width: 54,
-                            height: 54,
-                            child: _CurrentLocationMarker(location: location),
-                          ),
-                        ],
-                      ),
-                  ],
-                );
-              },
-            ),
-            _MapControls(
-              onZoomIn: () => _zoomBy(1),
-              onZoomOut: () => _zoomBy(-1),
-              onMyLocation: _moveToLastLocation,
-              hasLocation: _lastLocation != null,
-            ),
-            if (locationSnapshot.hasError)
-              _LocationStatusBanner(error: locationSnapshot.error),
-            if (_coverageMessage != null)
-              _MapStatusBanner(message: _coverageMessage!),
-          ],
+            return _buildMapStack(
+              location: location,
+              hasLocationError: locationSnapshot.hasError,
+              locationError: locationSnapshot.error,
+            );
+          },
         );
       },
+    );
+  }
+
+  Widget _buildMapStack({
+    required MapLocationSnapshot? location,
+    required bool hasLocationError,
+    required Object? locationError,
+  }) {
+    return Stack(
+      children: [
+        FutureBuilder<MbTilesTileProvider>(
+          future: _tileProviderFuture,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return _OfflineMapError(error: snapshot.error);
+            }
+
+            final tileProvider = snapshot.data;
+            if (tileProvider == null) {
+              return const _OfflineMapLoading();
+            }
+
+            return FlutterMap(
+              mapController: _mapController,
+              options: MapOptions(
+                initialCenter: OfflineTileDemoPage.initialCenter,
+                initialZoom: OfflineTileDemoPage.initialZoom,
+                minZoom: OfflineTileDemoPage.minZoom,
+                maxZoom: OfflineTileDemoPage.maxZoom,
+                backgroundColor: const Color(0xFFE8ECE2),
+                onMapReady: () {
+                  _mapReady = true;
+                  final location = _lastLocation;
+                  if (location != null) {
+                    _moveToLocationIfFollowing(location);
+                  }
+                },
+                onPositionChanged: (camera, hasGesture) {
+                  _currentCenter = camera.center;
+                  _currentZoom = camera.zoom;
+                  if (hasGesture) {
+                    _followLocation = false;
+                  }
+                },
+              ),
+              children: [
+                TileLayer(
+                  tileProvider: tileProvider,
+                  minZoom: OfflineTileDemoPage.minZoom,
+                  maxZoom: OfflineTileDemoPage.maxZoom,
+                  minNativeZoom: OfflineTileDemoPage.minZoom.toInt(),
+                  maxNativeZoom: OfflineTileDemoPage.maxZoom.toInt(),
+                  tileDimension: 256,
+                  tileDisplay: const TileDisplay.instantaneous(),
+                  panBuffer: 1,
+                ),
+                if (location != null)
+                  MarkerLayer(
+                    markers: [
+                      Marker(
+                        point: location.point,
+                        width: 54,
+                        height: 54,
+                        child: _CurrentLocationMarker(location: location),
+                      ),
+                    ],
+                  ),
+              ],
+            );
+          },
+        ),
+        _MapControls(
+          onZoomIn: () => _zoomBy(1),
+          onZoomOut: () => _zoomBy(-1),
+          onMyLocation: _moveToLastLocation,
+          hasLocation: _lastLocation != null,
+        ),
+        if (hasLocationError) _LocationStatusBanner(error: locationError),
+        if (_coverageMessage != null)
+          _MapStatusBanner(message: _coverageMessage!),
+      ],
     );
   }
 
@@ -322,7 +366,7 @@ class _OfflineTileDemoPageState extends State<OfflineTileDemoPage> {
       if (!_mapReady) {
         return;
       }
-      _moveSafely(location.point, _currentZoom);
+      _moveSafely(location.point, math.max(_currentZoom, 15));
     });
   }
 
@@ -335,7 +379,7 @@ class _OfflineTileDemoPageState extends State<OfflineTileDemoPage> {
       return;
     }
     _followLocation = true;
-    _moveSafely(location.point, math.max(_currentZoom, 15));
+    _moveSafely(location.point, math.max(_currentZoom, 16));
   }
 
   void _zoomBy(double delta) {
