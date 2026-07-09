@@ -5,8 +5,11 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_bottom_nav.dart';
+import '../../core/widgets/back_title_header.dart';
 import '../../core/widgets/relink_header.dart';
 import '../assistant/assistant_screen.dart';
+import 'qr_create_screen.dart';
+import 'qr_scan_screen.dart';
 import 'widgets/radial_wave_loader.dart';
 
 /// 동기화 방식
@@ -102,14 +105,23 @@ class _NearbyScreenState extends State<NearbyScreen> {
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                // TODO: qr_flutter로 SyncPayload QR 생성 화면 연결
-                                _PillButton(label: '생성', onTap: () {}),
+                                _PillButton(
+                                  label: '생성',
+                                  onTap: () => Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => const QrCreateScreen(),
+                                    ),
+                                  ),
+                                ),
                                 const SizedBox(width: 10),
-                                // TODO: mobile_scanner로 QR 스캔 화면 연결
                                 _PillButton(
                                   label: '스캔',
                                   filled: false,
-                                  onTap: () {},
+                                  onTap: () => Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => const QrScanScreen(),
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),
@@ -206,32 +218,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: Row(
-                  children: [
-                    GestureDetector(
-                      onTap: _cancelSearching,
-                      behavior: HitTestBehavior.opaque,
-                      child: SvgPicture.asset(
-                        'assets/icons/icon_back.svg',
-                        width: 18.67,
-                        height: 18.67,
-                      ),
-                    ),
-                    const SizedBox(width: 20),
-                    const Text(
-                      '주변 기기 탐색',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w500,
-                        height: 1.4,
-                        color: Colors.black,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              BackTitleHeader(title: '주변 기기 탐색', onBack: _cancelSearching),
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.all(20),
