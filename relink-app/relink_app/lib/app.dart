@@ -23,6 +23,8 @@ class _RelinkAppState extends ConsumerState<RelinkApp> {
 
   NearbyExchangeStatus _lastStatus = NearbyExchangeStatus.idle;
   bool _requestDialogOpen = false;
+  bool _sosDialogOpen = false;
+  String? _lastSosRequestId;
 
   @override
   void initState() {
@@ -37,6 +39,12 @@ class _RelinkAppState extends ConsumerState<RelinkApp> {
   }
 
   void _onNearbyChanged(NearbyController controller) {
+    final sosRequest = controller.incomingSosRequest;
+    if (sosRequest != null && sosRequest.requestId != _lastSosRequestId) {
+      _lastSosRequestId = sosRequest.requestId;
+      unawaited(_showIncomingSosDialog(controller));
+    }
+
     final status = controller.exchangeStatus;
     if (status == _lastStatus) return;
     _lastStatus = status;
@@ -58,6 +66,57 @@ class _RelinkAppState extends ConsumerState<RelinkApp> {
       default:
         break;
     }
+  }
+
+  Future<void> _showIncomingSosDialog(NearbyController controller) async {
+    if (_sosDialogOpen) return;
+    final context = _navigatorKey.currentContext;
+    if (context == null) return;
+
+    _sosDialogOpen = true;
+    final senderName = controller.incomingSosRequest?.senderName ?? '알 수 없음';
+    await showDialog<void>(
+      context: context,
+      builder: (context) {
+        return Dialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '주변에서 SOS 요청을 보냈습니다!',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  '요청자: $senderName',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                    color: Color(0xFF777777),
+                  ),
+                ),
+                const SizedBox(height: 22),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('확인'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    controller.dismissIncomingSosRequest();
+    _sosDialogOpen = false;
   }
 
   Future<void> _showIncomingRequestDialog(NearbyController controller) async {

@@ -21,6 +21,8 @@ void main() {
     controller = NearbyController(
       repository,
       qrDiscoveryTimeout: const Duration(milliseconds: 20),
+      sosDiscoveryTimeout: const Duration(milliseconds: 20),
+      sosConnectionTimeout: const Duration(milliseconds: 20),
     );
   });
 
@@ -232,6 +234,158 @@ void main() {
     expect(controller.logs.first, contains('invalid payload'));
   });
 
+  test(
+    'SOS request reports exact message when no endpoints are found',
+    () async {
+      await controller.sendSosRequest(requesterName: '이도연님');
+
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+
+      expect(controller.exchangeStatus, NearbyExchangeStatus.failed);
+      expect(controller.lastError, noNearbyPeopleMessage);
+      expect(repository.sosRequests, isEmpty);
+    },
+  );
+
+  test(
+    'SOS request connects and sends payload to discovered endpoint',
+    () async {
+      await controller.sendSosRequest(requesterName: '이도연님');
+
+      repository.emit(
+        NearbyEvent(
+          type: NearbyEventType.endpointFound,
+          endpoint: const NearbyEndpoint(
+            id: 'endpoint-a',
+            name: 'RELINK-111111',
+            serviceId: relinkNearbyServiceId,
+          ),
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(repository.connectedEndpointId, 'endpoint-a');
+
+      repository.emit(
+        const NearbyEvent(
+          type: NearbyEventType.connectionResult,
+          endpointId: 'endpoint-a',
+          status: Status.CONNECTED,
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(repository.sosRequests, hasLength(1));
+      expect(repository.sosRequests.single.endpointId, 'endpoint-a');
+      expect(repository.sosRequests.single.request.senderName, '이도연님');
+    },
+  );
+
+  test('SOS request is sent to multiple discovered endpoints', () async {
+    await controller.sendSosRequest(requesterName: '이도연님');
+
+    for (final endpoint in const [
+      NearbyEndpoint(
+        id: 'endpoint-a',
+        name: 'RELINK-111111',
+        serviceId: relinkNearbyServiceId,
+      ),
+      NearbyEndpoint(
+        id: 'endpoint-b',
+        name: 'RELINK-222222',
+        serviceId: relinkNearbyServiceId,
+      ),
+    ]) {
+      repository.emit(
+        NearbyEvent(type: NearbyEventType.endpointFound, endpoint: endpoint),
+      );
+    }
+    await pumpEventQueue();
+
+    for (final endpointId in ['endpoint-a', 'endpoint-b']) {
+      repository.emit(
+        NearbyEvent(
+          type: NearbyEventType.connectionResult,
+          endpointId: endpointId,
+          status: Status.CONNECTED,
+        ),
+      );
+    }
+    await pumpEventQueue();
+
+    expect(
+      repository.sosRequests.map((request) => request.endpointId),
+      containsAll(['endpoint-a', 'endpoint-b']),
+    );
+  });
+
+  test(
+    'SOS request waits for connection after endpoint discovery window',
+    () async {
+      await controller.sendSosRequest(requesterName: '이도연님');
+
+      repository.emit(
+        NearbyEvent(
+          type: NearbyEventType.endpointFound,
+          endpoint: const NearbyEndpoint(
+            id: 'endpoint-a',
+            name: 'RELINK-111111',
+            serviceId: relinkNearbyServiceId,
+          ),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+
+      expect(controller.exchangeStatus, NearbyExchangeStatus.requesting);
+      expect(controller.lastError, isNull);
+
+      repository.emit(
+        const NearbyEvent(
+          type: NearbyEventType.connectionResult,
+          endpointId: 'endpoint-a',
+          status: Status.CONNECTED,
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(repository.sosRequests, hasLength(1));
+      expect(controller.exchangeStatus, NearbyExchangeStatus.synced);
+    },
+  );
+
+  test(
+    'incoming SOS request creates alert state and merges rescue item',
+    () async {
+      final request = SosRequestPayload(
+        requestId: 'request-1',
+        senderDeviceId: 'device-a',
+        senderName: '이도연님',
+        sentAt: DateTime.utc(2026, 7, 10),
+        message: '도움이 필요합니다.',
+        latitude: 37.1,
+        longitude: 127.2,
+      );
+
+      repository.emit(
+        NearbyEvent(
+          type: NearbyEventType.payloadReceived,
+          endpointId: 'endpoint-a',
+          payload: _decode('endpoint-a', request.encode()),
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(controller.incomingSosRequest?.senderName, '이도연님');
+      expect(repository.mergedItems, hasLength(1));
+      expect(
+        repository.mergedItems.single.single.type,
+        SurvivalInfoType.rescueRequest,
+      );
+      expect(repository.mergedItems.single.single.description, '도움이 필요합니다.');
+      expect(repository.mergedItems.single.single.latitude, 37.1);
+    },
+  );
+
   test('creates QR invite and starts passive advertising', () async {
     await controller.createQrInvite();
 
@@ -385,6 +539,13 @@ class ExchangeResponseRecord {
   final bool accepted;
 }
 
+class SosRequestRecord {
+  const SosRequestRecord({required this.endpointId, required this.request});
+
+  final String endpointId;
+  final SosRequestPayload request;
+}
+
 class FakeNearbyRepository implements NearbyRepositoryContract {
   final _events = StreamController<NearbyEvent>.broadcast(sync: true);
 
@@ -394,6 +555,7 @@ class FakeNearbyRepository implements NearbyRepositoryContract {
   final exchangeRequestEndpoints = <String>[];
   final exchangeRequests = <ExchangeRequestRecord>[];
   final exchangeResponses = <ExchangeResponseRecord>[];
+  final sosRequests = <SosRequestRecord>[];
   final survivalSyncEndpoints = <String>[];
   final disconnectedEndpoints = <String>[];
   final mergedItems = <List<SurvivalInfoItem>>[];
@@ -495,6 +657,14 @@ class FakeNearbyRepository implements NearbyRepositoryContract {
     exchangeResponses.add(
       ExchangeResponseRecord(endpointId: endpointId, accepted: accepted),
     );
+  }
+
+  @override
+  Future<void> sendSosRequest({
+    required String endpointId,
+    required SosRequestPayload request,
+  }) async {
+    sosRequests.add(SosRequestRecord(endpointId: endpointId, request: request));
   }
 
   @override
