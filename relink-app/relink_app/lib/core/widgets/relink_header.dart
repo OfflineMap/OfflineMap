@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 /// ReLink 로고 + 햄버거 메뉴 헤더 (피그마 32:445, 2:1325)
+/// 로딩 화면(36:412)처럼 메뉴가 없는 변형은 [showMenu]를 끈다.
 class RelinkHeader extends StatelessWidget {
-  const RelinkHeader({super.key});
+  const RelinkHeader({super.key, this.showMenu = true});
+
+  final bool showMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -23,11 +26,12 @@ class RelinkHeader extends StatelessWidget {
               color: Colors.black,
             ),
           ),
-          SvgPicture.asset(
-            'assets/icons/icon_hamburger.svg',
-            width: 14,
-            height: 10,
-          ),
+          if (showMenu)
+            SvgPicture.asset(
+              'assets/icons/icon_hamburger.svg',
+              width: 14,
+              height: 10,
+            ),
         ],
       ),
     );

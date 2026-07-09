@@ -5,11 +5,13 @@ import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_bottom_nav.dart';
 import '../../core/widgets/relink_header.dart';
 import '../assistant/assistant_screen.dart';
+import 'widgets/radial_wave_loader.dart';
 
 /// 동기화 방식
 enum NearbySyncMode { bluetooth, qr }
 
 /// 주변 기기 탐색 화면 (피그마 Frame 16, node 2:1324)
+/// 탐색 버튼을 누르면 로딩 화면(36:412)으로 전환된다.
 class NearbyScreen extends StatefulWidget {
   const NearbyScreen({super.key});
 
@@ -19,9 +21,14 @@ class NearbyScreen extends StatefulWidget {
 
 class _NearbyScreenState extends State<NearbyScreen> {
   NearbySyncMode _syncMode = NearbySyncMode.bluetooth;
+  bool _isSearching = false;
 
   @override
   Widget build(BuildContext context) {
+    if (_isSearching) {
+      return _buildSearchingScreen();
+    }
+
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
@@ -86,10 +93,52 @@ class _NearbyScreenState extends State<NearbyScreen> {
     );
   }
 
+  /// 탐색 중 로딩 화면 (피그마 36:412)
+  /// 네비게이션 바 없이 로더와 안내 문구만 보여준다. 뒤로가기는 탐색을 취소한다.
+  Widget _buildSearchingScreen() {
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) setState(() => _isSearching = false);
+      },
+      child: Scaffold(
+        backgroundColor: Colors.white,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              const RelinkHeader(showMenu: false),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: const [
+                    RadialWaveLoader(size: 300),
+                    SizedBox(height: 64),
+                    Text(
+                      '잠시만 기다려주세요...',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        height: 1.4,
+                        color: AppColors.textGuide,
+                      ),
+                    ),
+                    SizedBox(height: 120),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildDiscoverButton() {
     return GestureDetector(
-      // TODO: NearbyRepository.startDiscovery/startAdvertising과 연결한다.
-      onTap: () {},
+      // TODO: NearbyRepository.startDiscovery/startAdvertising과 연결하고
+      // endpoint를 찾으면 기기 목록 화면으로 전환한다.
+      onTap: () => setState(() => _isSearching = true),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 14),
         decoration: BoxDecoration(
