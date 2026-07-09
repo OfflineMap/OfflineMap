@@ -24,9 +24,14 @@ class _ProfileNotification {
 
 /// 햄버거 버튼으로 여는 프로필 패널 (피그마 32:796)
 /// 프로필 요약 + 교환 요청 알림 목록 + 로그아웃.
-class ProfileDrawer extends StatelessWidget {
+class ProfileDrawer extends StatefulWidget {
   const ProfileDrawer({super.key});
 
+  @override
+  State<ProfileDrawer> createState() => _ProfileDrawerState();
+}
+
+class _ProfileDrawerState extends State<ProfileDrawer> {
   // TODO: 실제 알림 저장소와 연결한다. 지금은 피그마 데모 데이터.
   static const Map<String, List<_ProfileNotification>> _notificationGroups = {
     '방금 전': [
@@ -58,6 +63,9 @@ class ProfileDrawer extends StatelessWidget {
       ),
     ],
   };
+
+  /// 모두 읽음을 누르면 안 읽은 알림 배경을 없앤다.
+  bool _allRead = false;
 
   @override
   Widget build(BuildContext context) {
@@ -94,7 +102,10 @@ class ProfileDrawer extends StatelessWidget {
                         ),
                         const SizedBox(height: 5),
                         for (final notification in entry.value) ...[
-                          _NotificationCard(notification: notification),
+                          _NotificationCard(
+                            notification: notification,
+                            unread: notification.unread && !_allRead,
+                          ),
                           const SizedBox(height: 5),
                         ],
                         const SizedBox(height: 10),
@@ -225,10 +236,10 @@ class ProfileDrawer extends StatelessWidget {
   }
 
   Widget _buildNotificationHeader() {
-    return const Row(
+    return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
+        const Text(
           '알림',
           style: TextStyle(
             fontSize: 14,
@@ -237,14 +248,16 @@ class ProfileDrawer extends StatelessWidget {
             color: Color(0xFF4C4C4C),
           ),
         ),
-        // TODO: 모두 읽음 처리 동작과 연결한다.
-        Text(
-          '모두 읽음',
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
-            height: 1.4,
-            color: Color(0xFF888686),
+        GestureDetector(
+          onTap: () => setState(() => _allRead = true),
+          child: const Text(
+            '모두 읽음',
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              height: 1.4,
+              color: Color(0xFF888686),
+            ),
           ),
         ),
       ],
@@ -253,9 +266,10 @@ class ProfileDrawer extends StatelessWidget {
 }
 
 class _NotificationCard extends StatelessWidget {
-  const _NotificationCard({required this.notification});
+  const _NotificationCard({required this.notification, required this.unread});
 
   final _ProfileNotification notification;
+  final bool unread;
 
   @override
   Widget build(BuildContext context) {
@@ -263,7 +277,7 @@ class _NotificationCard extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       decoration: BoxDecoration(
-        color: notification.unread ? const Color(0xFFFAFAFA) : null,
+        color: unread ? const Color(0xFFFAFAFA) : null,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Row(
