@@ -6,9 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nearby_connections/nearby_connections.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:relink_app/core/permissions/nearby_permission_service.dart';
-import 'package:relink_app/data/models/survival_info.dart';
+import 'package:relink_app/data/models/nearby_survival_item.dart';
 import 'package:relink_app/data/repositories/nearby_repository.dart';
 import 'package:relink_app/features/nearby/nearby_controller.dart';
+import 'package:relink_app/features/qr/qr_invite.dart';
 import 'package:relink_app/services/nearby_service.dart';
 
 void main() {
@@ -17,7 +18,10 @@ void main() {
 
   setUp(() {
     repository = FakeNearbyRepository();
-    controller = NearbyController(repository);
+    controller = NearbyController(
+      repository,
+      qrDiscoveryTimeout: const Duration(milliseconds: 20),
+    );
   });
 
   tearDown(() async {
@@ -227,10 +231,148 @@ void main() {
 
     expect(controller.logs.first, contains('invalid payload'));
   });
+
+  test('creates QR invite and starts passive advertising', () async {
+    await controller.createQrInvite();
+
+    expect(repository.startedAdvertising, isTrue);
+    expect(controller.activeQrInvite, isNotNull);
+    expect(controller.activeQrInviteText, isNotNull);
+  });
+
+  test('scanning QR invite starts discovery', () async {
+    final invite = _invite();
+
+    await controller.handleQrInviteScanned(invite.encode());
+
+    expect(repository.startedAdvertising, isTrue);
+    expect(repository.startedDiscovery, isTrue);
+    expect(controller.pendingScannedQrInvite?.exchangeToken, 'qr-token');
+    expect(controller.exchangeStatus, NearbyExchangeStatus.searching);
+  });
+
+  test('endpoint discovered after QR scan sends QR exchange request', () async {
+    final invite = _invite();
+
+    await controller.handleQrInviteScanned(invite.encode());
+    repository.emit(
+      NearbyEvent(
+        type: NearbyEventType.endpointFound,
+        endpoint: const NearbyEndpoint(
+          id: 'endpoint-a',
+          name: 'RELINK-111111',
+          serviceId: relinkNearbyServiceId,
+        ),
+      ),
+    );
+    await pumpEventQueue();
+
+    expect(repository.connectedEndpointId, 'endpoint-a');
+    repository.emit(
+      const NearbyEvent(
+        type: NearbyEventType.connectionResult,
+        endpointId: 'endpoint-a',
+        status: Status.CONNECTED,
+      ),
+    );
+    await pumpEventQueue();
+
+    expect(repository.exchangeRequests, hasLength(1));
+    expect(repository.exchangeRequests.single.endpointId, 'endpoint-a');
+    expect(repository.exchangeRequests.single.exchangeMode, 'QR');
+    expect(repository.exchangeRequests.single.exchangeToken, 'qr-token');
+  });
+
+  test('valid QR request is auto accepted and synced', () async {
+    await controller.createQrInvite();
+    final invite = controller.activeQrInvite!;
+
+    repository.emit(
+      NearbyEvent(
+        type: NearbyEventType.payloadReceived,
+        endpointId: 'endpoint-a',
+        payload: _decode(
+          'endpoint-a',
+          ExchangeRequestPayload(
+            senderDeviceId: 'device-b',
+            senderName: 'RELINK-222222',
+            sentAt: DateTime.utc(2026, 7, 10),
+            exchangeMode: 'QR',
+            exchangeToken: invite.exchangeToken,
+          ).encode(),
+        ),
+      ),
+    );
+    await pumpEventQueue();
+
+    expect(repository.exchangeResponses, hasLength(1));
+    expect(repository.exchangeResponses.single.accepted, isTrue);
+    expect(repository.survivalSyncEndpoints, ['endpoint-a']);
+    expect(controller.incomingExchangeRequest, isNull);
+  });
+
+  test('QR token mismatch is rejected without sync', () async {
+    await controller.createQrInvite();
+
+    repository.emit(
+      NearbyEvent(
+        type: NearbyEventType.payloadReceived,
+        endpointId: 'endpoint-a',
+        payload: _decode(
+          'endpoint-a',
+          ExchangeRequestPayload(
+            senderDeviceId: 'device-b',
+            senderName: 'RELINK-222222',
+            sentAt: DateTime.utc(2026, 7, 10),
+            exchangeMode: 'QR',
+            exchangeToken: 'wrong-token',
+          ).encode(),
+        ),
+      ),
+    );
+    await pumpEventQueue();
+
+    expect(repository.exchangeResponses, hasLength(1));
+    expect(repository.exchangeResponses.single.accepted, isFalse);
+    expect(repository.survivalSyncEndpoints, isEmpty);
+  });
+
+  test('QR scan fails if endpoint is not found before timeout', () async {
+    await controller.handleQrInviteScanned(_invite().encode());
+
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+
+    expect(controller.exchangeStatus, NearbyExchangeStatus.failed);
+    expect(controller.lastError, contains('not found'));
+  });
 }
 
 NearbyDecodedPayload _decode(String endpointId, String text) {
   return decodeNearbyBytes(endpointId, Uint8List.fromList(utf8.encode(text)));
+}
+
+RelinkQrInvite _invite() {
+  final now = DateTime.now().toUtc();
+  return RelinkQrInvite(
+    serviceId: relinkNearbyServiceId,
+    inviterDeviceId: 'device-a',
+    inviterName: 'RELINK-111111',
+    exchangeToken: 'qr-token',
+    createdAt: now,
+    expiresAt: now.add(const Duration(minutes: 5)),
+  );
+}
+
+class ExchangeRequestRecord {
+  const ExchangeRequestRecord({
+    required this.endpointId,
+    required this.exchangeMode,
+    required this.exchangeToken,
+  });
+
+  final String endpointId;
+  final String? exchangeMode;
+  final String? exchangeToken;
 }
 
 class ExchangeResponseRecord {
@@ -250,6 +392,7 @@ class FakeNearbyRepository implements NearbyRepositoryContract {
   bool startedDiscovery = false;
   String? connectedEndpointId;
   final exchangeRequestEndpoints = <String>[];
+  final exchangeRequests = <ExchangeRequestRecord>[];
   final exchangeResponses = <ExchangeResponseRecord>[];
   final survivalSyncEndpoints = <String>[];
   final disconnectedEndpoints = <String>[];
@@ -329,8 +472,17 @@ class FakeNearbyRepository implements NearbyRepositoryContract {
     required String endpointId,
     required String senderDeviceId,
     required String senderName,
+    String? exchangeMode,
+    String? exchangeToken,
   }) async {
     exchangeRequestEndpoints.add(endpointId);
+    exchangeRequests.add(
+      ExchangeRequestRecord(
+        endpointId: endpointId,
+        exchangeMode: exchangeMode,
+        exchangeToken: exchangeToken,
+      ),
+    );
   }
 
   @override

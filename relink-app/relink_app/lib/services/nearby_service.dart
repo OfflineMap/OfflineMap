@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:nearby_connections/nearby_connections.dart';
 
-import '../data/models/survival_info.dart';
+import '../data/models/nearby_survival_item.dart';
 
 const relinkNearbyServiceId = 'org.relink.app.nearby';
 
@@ -68,6 +68,8 @@ class ExchangeRequestPayload {
     required this.senderDeviceId,
     required this.senderName,
     required this.sentAt,
+    this.exchangeMode,
+    this.exchangeToken,
   });
 
   static const type = 'EXCHANGE_REQUEST';
@@ -75,13 +77,30 @@ class ExchangeRequestPayload {
   final String senderDeviceId;
   final String senderName;
   final DateTime sentAt;
+  final String? exchangeMode;
+  final String? exchangeToken;
 
-  Map<String, Object> toJson() => {
-    'payloadType': type,
-    'senderDeviceId': senderDeviceId,
-    'senderName': senderName,
-    'sentAt': sentAt.toUtc().toIso8601String(),
-  };
+  bool get isQrExchange => exchangeMode == 'QR' && exchangeToken != null;
+
+  Map<String, Object> toJson() {
+    final json = <String, Object>{
+      'payloadType': type,
+      'senderDeviceId': senderDeviceId,
+      'senderName': senderName,
+      'sentAt': sentAt.toUtc().toIso8601String(),
+    };
+
+    final mode = exchangeMode;
+    final token = exchangeToken;
+    if (mode != null) {
+      json['exchangeMode'] = mode;
+    }
+    if (token != null) {
+      json['exchangeToken'] = token;
+    }
+
+    return json;
+  }
 
   String encode() => jsonEncode(toJson());
 
@@ -90,6 +109,8 @@ class ExchangeRequestPayload {
     final senderDeviceId = json['senderDeviceId'];
     final senderName = json['senderName'];
     final sentAt = json['sentAt'];
+    final exchangeMode = json['exchangeMode'];
+    final exchangeToken = json['exchangeToken'];
 
     if (payloadType != type ||
         senderDeviceId is! String ||
@@ -97,11 +118,19 @@ class ExchangeRequestPayload {
         sentAt is! String) {
       throw const FormatException('invalid exchange request payload');
     }
+    if (exchangeMode != null && exchangeMode is! String) {
+      throw const FormatException('invalid exchange mode');
+    }
+    if (exchangeToken != null && exchangeToken is! String) {
+      throw const FormatException('invalid exchange token');
+    }
 
     return ExchangeRequestPayload(
       senderDeviceId: senderDeviceId,
       senderName: senderName,
       sentAt: DateTime.parse(sentAt).toUtc(),
+      exchangeMode: exchangeMode,
+      exchangeToken: exchangeToken,
     );
   }
 }
@@ -482,11 +511,15 @@ class NearbyService {
     required String endpointId,
     required String senderDeviceId,
     required String senderName,
+    String? exchangeMode,
+    String? exchangeToken,
   }) {
     final payload = ExchangeRequestPayload(
       senderDeviceId: senderDeviceId,
       senderName: senderName,
       sentAt: DateTime.now().toUtc(),
+      exchangeMode: exchangeMode,
+      exchangeToken: exchangeToken,
     );
     return sendText(endpointId: endpointId, text: payload.encode());
   }

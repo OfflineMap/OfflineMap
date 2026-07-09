@@ -1,4 +1,4 @@
-import '../models/survival_info.dart';
+import '../models/nearby_survival_item.dart';
 
 abstract class SurvivalInfoExchangeSource {
   Future<List<SurvivalInfoItem>> loadLocalItems();

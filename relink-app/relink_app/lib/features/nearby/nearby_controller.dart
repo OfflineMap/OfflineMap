@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,11 +10,20 @@ import 'package:nearby_connections/nearby_connections.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../core/permissions/nearby_permission_service.dart';
+import '../../data/local/hive_boxes.dart';
+import '../../data/local/local_survival_store.dart';
+import '../../data/repositories/hive_survival_info_exchange_source.dart';
 import '../../data/repositories/nearby_repository.dart';
+import '../qr/qr_invite.dart';
 import '../../services/nearby_service.dart';
 
 final nearbyRepositoryProvider = Provider<NearbyRepositoryContract>((ref) {
-  final repository = NearbyRepository();
+  // 교환한 생존 정보가 로컬 Hive 저장소에 반영되도록 어댑터를 연결한다.
+  final repository = NearbyRepository(
+    survivalInfoSource: HiveSurvivalInfoExchangeSource(
+      store: LocalSurvivalStore(HiveBoxes.survivalInfos),
+    ),
+  );
   ref.onDispose(() {
     unawaited(repository.dispose());
   });
@@ -64,11 +75,15 @@ extension NearbyExchangeStatusLabel on NearbyExchangeStatus {
 }
 
 class NearbyController extends ChangeNotifier {
-  NearbyController(this._repository) {
+  NearbyController(
+    this._repository, {
+    this.qrDiscoveryTimeout = const Duration(seconds: 30),
+  }) {
     _subscription = _repository.events.listen(_handleEvent);
   }
 
   final NearbyRepositoryContract _repository;
+  final Duration qrDiscoveryTimeout;
   late final StreamSubscription<NearbyEvent> _subscription;
   final _endpoints = <String, NearbyEndpoint>{};
   final _logs = ListQueue<String>();
@@ -76,6 +91,8 @@ class NearbyController extends ChangeNotifier {
   NearbyPermissionSnapshot? permissionSnapshot;
   NearbyExchangeStatus exchangeStatus = NearbyExchangeStatus.idle;
   ExchangeRequestPayload? incomingExchangeRequest;
+  RelinkQrInvite? activeQrInvite;
+  RelinkQrInvite? pendingScannedQrInvite;
   bool isBusy = false;
   bool isAdvertising = false;
   bool isDiscovering = false;
@@ -86,6 +103,9 @@ class NearbyController extends ChangeNotifier {
   String? lastError;
 
   String? _pendingOutgoingExchangeEndpointId;
+  String? _pendingOutgoingExchangeMode;
+  String? _pendingOutgoingExchangeToken;
+  Timer? _qrDiscoveryTimer;
   final _survivalSyncSentEndpointIds = <String>{};
 
   final String deviceId =
@@ -101,6 +121,8 @@ class NearbyController extends ChangeNotifier {
       selectedEndpointId == null ? null : _endpoints[selectedEndpointId];
 
   List<String> get logs => _logs.toList(growable: false).reversed.toList();
+
+  String? get activeQrInviteText => activeQrInvite?.encode();
 
   bool get canRequestExchange =>
       selectedEndpointId != null && !isBusy && !isConnecting;
@@ -127,6 +149,7 @@ class NearbyController extends ChangeNotifier {
       permissionSnapshot = await _repository.checkPermissions();
       _addLog(permissionSummary);
       if (permissionSnapshot?.canUseNearby ?? false) {
+        await _resetStaleSessionOnce();
         await _startPassiveAdvertising();
       }
     });
@@ -137,13 +160,108 @@ class NearbyController extends ChangeNotifier {
       permissionSnapshot = await _repository.requestPermissions();
       _addLog(permissionSummary);
       if (permissionSnapshot?.canUseNearby ?? false) {
+        await _resetStaleSessionOnce();
         await _startPassiveAdvertising();
       }
     });
   }
 
+  bool _didResetStaleSession = false;
+
+  /// 이전 실행이 남긴 좀비 연결이 새 연결 요청을 막을 수 있어
+  /// 첫 사용 전에 한 번 정리한다.
+  Future<void> _resetStaleSessionOnce() async {
+    if (_didResetStaleSession) return;
+    _didResetStaleSession = true;
+    await _repository.stopAllEndpoints();
+  }
+
   Future<void> openSettings() async {
     await openAppSettings();
+  }
+
+  Future<void> createQrInvite() async {
+    if (!await _ensureNearbyReady()) {
+      return;
+    }
+
+    await _run(() async {
+      final advertisingStarted = await _startPassiveAdvertising();
+      if (!advertisingStarted) {
+        exchangeStatus = NearbyExchangeStatus.failed;
+        return;
+      }
+
+      final now = DateTime.now().toUtc();
+      activeQrInvite = RelinkQrInvite(
+        serviceId: relinkNearbyServiceId,
+        inviterDeviceId: deviceId,
+        inviterName: deviceName,
+        exchangeToken: _newExchangeToken(),
+        createdAt: now,
+        expiresAt: now.add(const Duration(minutes: 5)),
+      );
+      _addLog('QR invite created');
+    });
+  }
+
+  Future<void> handleQrInviteScanned(String rawValue) async {
+    RelinkQrInvite invite;
+    try {
+      invite = RelinkQrInvite.decode(rawValue);
+    } on Object catch (error) {
+      exchangeStatus = NearbyExchangeStatus.failed;
+      lastError = 'Invalid RE:LINK QR: $error';
+      _addLog(lastError!);
+      notifyListeners();
+      return;
+    }
+
+    if (invite.isExpired()) {
+      exchangeStatus = NearbyExchangeStatus.failed;
+      lastError = 'QR invite has expired.';
+      _addLog(lastError!);
+      notifyListeners();
+      return;
+    }
+
+    if (invite.inviterDeviceId == deviceId) {
+      exchangeStatus = NearbyExchangeStatus.failed;
+      lastError = 'Cannot scan your own QR invite.';
+      _addLog(lastError!);
+      notifyListeners();
+      return;
+    }
+
+    if (!await _ensureNearbyReady()) {
+      return;
+    }
+
+    await _run(() async {
+      pendingScannedQrInvite = invite;
+      _endpoints.clear();
+      selectedEndpointId = null;
+      incomingExchangeRequest = null;
+      pendingIncomingEndpointId = null;
+      _pendingOutgoingExchangeEndpointId = null;
+      _pendingOutgoingExchangeMode = 'QR';
+      _pendingOutgoingExchangeToken = invite.exchangeToken;
+      _survivalSyncSentEndpointIds.clear();
+      exchangeStatus = NearbyExchangeStatus.searching;
+
+      await _startPassiveAdvertising();
+      final started = await _repository.startDiscovery(deviceName);
+      isDiscovering = started;
+      if (!started) {
+        exchangeStatus = NearbyExchangeStatus.failed;
+        lastError = 'Nearby discovery failed to start for QR exchange.';
+        return;
+      }
+
+      _addLog('QR invite scanned: ${invite.inviterName}');
+      _startQrDiscoveryTimeout();
+      _connectToPendingQrInviteIfFound();
+    });
   }
 
   Future<void> startPassiveAdvertising() async {
@@ -168,6 +286,9 @@ class NearbyController extends ChangeNotifier {
       incomingExchangeRequest = null;
       pendingIncomingEndpointId = null;
       _pendingOutgoingExchangeEndpointId = null;
+      _pendingOutgoingExchangeMode = null;
+      _pendingOutgoingExchangeToken = null;
+      pendingScannedQrInvite = null;
       _survivalSyncSentEndpointIds.clear();
       exchangeStatus = NearbyExchangeStatus.searching;
 
@@ -201,6 +322,11 @@ class NearbyController extends ChangeNotifier {
       pendingIncomingEndpointId = null;
       incomingExchangeRequest = null;
       _pendingOutgoingExchangeEndpointId = null;
+      _pendingOutgoingExchangeMode = null;
+      _pendingOutgoingExchangeToken = null;
+      pendingScannedQrInvite = null;
+      activeQrInvite = null;
+      _cancelQrDiscoveryTimeout();
       _survivalSyncSentEndpointIds.clear();
       isAdvertising = false;
       isDiscovering = false;
@@ -232,6 +358,8 @@ class NearbyController extends ChangeNotifier {
     await _run(() async {
       exchangeStatus = NearbyExchangeStatus.requesting;
       _pendingOutgoingExchangeEndpointId = endpointId;
+      _pendingOutgoingExchangeMode = null;
+      _pendingOutgoingExchangeToken = null;
 
       if (connectedEndpointId == endpointId) {
         await _sendExchangeRequestPayload(endpointId);
@@ -239,16 +367,40 @@ class NearbyController extends ChangeNotifier {
       }
 
       isConnecting = true;
-      final requested = await _repository.connect(
-        deviceName: deviceName,
-        endpointId: endpointId,
-      );
+      final requested = await _connectWithRetry(endpointId);
       if (!requested) {
         isConnecting = false;
         exchangeStatus = NearbyExchangeStatus.failed;
         lastError = 'Connection request failed.';
       }
     });
+  }
+
+  /// 연결 요청 전 탐색을 멈춰 블루투스 소켓 경합을 줄이고,
+  /// 실패하면 2초 뒤 한 번만 더 시도한다. 그래도 실패하면
+  /// 남은 소켓을 정리해 다음 시도가 깨끗하게 시작되게 한다.
+  /// 광고는 유지한다 — 껐다 켜면 endpoint ID가 바뀐다.
+  Future<bool> _connectWithRetry(String endpointId) async {
+    if (isDiscovering) {
+      await _repository.stopDiscovery();
+      isDiscovering = false;
+    }
+
+    var requested = await _repository.connect(
+      deviceName: deviceName,
+      endpointId: endpointId,
+    );
+    if (!requested) {
+      await Future<void>.delayed(const Duration(seconds: 2));
+      requested = await _repository.connect(
+        deviceName: deviceName,
+        endpointId: endpointId,
+      );
+    }
+    if (!requested) {
+      await _repository.stopAllEndpoints();
+    }
+    return requested;
   }
 
   Future<void> acceptExchangeRequest() async {
@@ -410,6 +562,7 @@ class NearbyController extends ChangeNotifier {
             exchangeStatus = NearbyExchangeStatus.devicesFound;
           }
           _addLog('endpoint found: ${endpoint.name}');
+          _connectToPendingQrInviteIfFound();
         }
         break;
       case NearbyEventType.endpointLost:
@@ -437,6 +590,7 @@ class NearbyController extends ChangeNotifier {
         if (event.status == Status.CONNECTED) {
           connectedEndpointId = event.endpointId;
           exchangeStatus = NearbyExchangeStatus.connected;
+          _cancelQrDiscoveryTimeout();
           _addLog('connected: ${event.endpointId}');
 
           final endpointId = event.endpointId;
@@ -448,6 +602,11 @@ class NearbyController extends ChangeNotifier {
           exchangeStatus = NearbyExchangeStatus.failed;
           lastError = 'Connection ${event.status?.name.toLowerCase()}';
           _addLog(lastError!);
+          _pendingOutgoingExchangeEndpointId = null;
+          _pendingOutgoingExchangeMode = null;
+          _pendingOutgoingExchangeToken = null;
+          // 실패한 소켓을 정리해 다음 시도가 깨끗하게 시작되게 한다.
+          unawaited(_repository.stopAllEndpoints());
         }
         break;
       case NearbyEventType.disconnected:
@@ -456,6 +615,8 @@ class NearbyController extends ChangeNotifier {
         }
         if (_pendingOutgoingExchangeEndpointId == event.endpointId) {
           _pendingOutgoingExchangeEndpointId = null;
+          _pendingOutgoingExchangeMode = null;
+          _pendingOutgoingExchangeToken = null;
         }
         if (pendingIncomingEndpointId == event.endpointId) {
           pendingIncomingEndpointId = null;
@@ -499,6 +660,12 @@ class NearbyController extends ChangeNotifier {
       return;
     }
     if (payload.exchangeRequest != null) {
+      if (_handleQrExchangeRequest(
+        payload.endpointId,
+        payload.exchangeRequest!,
+      )) {
+        return;
+      }
       connectedEndpointId = payload.endpointId;
       pendingIncomingEndpointId = payload.endpointId;
       incomingExchangeRequest = payload.exchangeRequest;
@@ -510,6 +677,7 @@ class NearbyController extends ChangeNotifier {
       final response = payload.exchangeResponse!;
       if (response.accepted) {
         exchangeStatus = NearbyExchangeStatus.syncing;
+        _cancelQrDiscoveryTimeout();
         _addLog('exchange accepted by ${response.senderName}');
         unawaited(_sendSurvivalSync(payload.endpointId));
       } else {
@@ -545,6 +713,8 @@ class NearbyController extends ChangeNotifier {
         endpointId: endpointId,
         senderDeviceId: deviceId,
         senderName: deviceName,
+        exchangeMode: _pendingOutgoingExchangeMode,
+        exchangeToken: _pendingOutgoingExchangeToken,
       );
       _addLog('exchange request sent: $endpointId');
     } on Object catch (error) {
@@ -582,6 +752,7 @@ class NearbyController extends ChangeNotifier {
   Future<void> _mergeRemoteSurvivalSync(SurvivalSyncPayload payload) async {
     try {
       await _repository.mergeRemoteSurvivalItems(payload.items);
+      _cancelQrDiscoveryTimeout();
       exchangeStatus = NearbyExchangeStatus.synced;
       _addLog(
         'survival sync received from ${payload.senderName}: '
@@ -596,6 +767,118 @@ class NearbyController extends ChangeNotifier {
     }
   }
 
+  bool _handleQrExchangeRequest(
+    String endpointId,
+    ExchangeRequestPayload request,
+  ) {
+    if (!request.isQrExchange) {
+      return false;
+    }
+
+    final invite = activeQrInvite;
+    if (invite == null ||
+        invite.isExpired() ||
+        request.exchangeToken != invite.exchangeToken) {
+      _addLog('QR exchange token mismatch from ${request.senderName}');
+      unawaited(
+        _repository.sendExchangeResponse(
+          endpointId: endpointId,
+          senderDeviceId: deviceId,
+          senderName: deviceName,
+          accepted: false,
+        ),
+      );
+      return true;
+    }
+
+    connectedEndpointId = endpointId;
+    exchangeStatus = NearbyExchangeStatus.syncing;
+    activeQrInvite = null;
+    _addLog('QR exchange auto accepted: ${request.senderName}');
+    unawaited(
+      _repository.sendExchangeResponse(
+        endpointId: endpointId,
+        senderDeviceId: deviceId,
+        senderName: deviceName,
+        accepted: true,
+      ),
+    );
+    unawaited(_sendSurvivalSync(endpointId));
+    return true;
+  }
+
+  void _connectToPendingQrInviteIfFound() {
+    final invite = pendingScannedQrInvite;
+    if (invite == null ||
+        isConnecting ||
+        _pendingOutgoingExchangeEndpointId != null) {
+      return;
+    }
+
+    for (final endpoint in _endpoints.values) {
+      if (endpoint.name == invite.inviterName) {
+        unawaited(_connectToQrInviteEndpoint(endpoint.id));
+        return;
+      }
+    }
+  }
+
+  Future<void> _connectToQrInviteEndpoint(String endpointId) async {
+    isConnecting = true;
+    selectedEndpointId = endpointId;
+    _pendingOutgoingExchangeEndpointId = endpointId;
+    _pendingOutgoingExchangeMode = 'QR';
+    _pendingOutgoingExchangeToken = pendingScannedQrInvite?.exchangeToken;
+    exchangeStatus = NearbyExchangeStatus.requesting;
+    notifyListeners();
+
+    final requested = await _connectWithRetry(endpointId);
+    if (!requested) {
+      isConnecting = false;
+      _pendingOutgoingExchangeEndpointId = null;
+      _pendingOutgoingExchangeMode = null;
+      _pendingOutgoingExchangeToken = null;
+      exchangeStatus = NearbyExchangeStatus.failed;
+      lastError = 'QR exchange connection request failed.';
+      _addLog(lastError!);
+      notifyListeners();
+    }
+  }
+
+  void _startQrDiscoveryTimeout() {
+    _cancelQrDiscoveryTimeout();
+    _qrDiscoveryTimer = Timer(qrDiscoveryTimeout, () {
+      if (pendingScannedQrInvite == null ||
+          connectedEndpointId != null ||
+          exchangeStatus == NearbyExchangeStatus.synced) {
+        return;
+      }
+
+      pendingScannedQrInvite = null;
+      _pendingOutgoingExchangeEndpointId = null;
+      _pendingOutgoingExchangeMode = null;
+      _pendingOutgoingExchangeToken = null;
+      isConnecting = false;
+      isDiscovering = false;
+      unawaited(_repository.stopDiscovery());
+      exchangeStatus = NearbyExchangeStatus.failed;
+      lastError = 'QR invite endpoint was not found nearby.';
+      _addLog(lastError!);
+      notifyListeners();
+    });
+  }
+
+  void _cancelQrDiscoveryTimeout() {
+    _qrDiscoveryTimer?.cancel();
+    _qrDiscoveryTimer = null;
+  }
+
+  String _newExchangeToken() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(12, (_) => random.nextInt(256));
+    return base64Url.encode(bytes).replaceAll('=', '');
+  }
+
   void _addLog(String message) {
     final timestamp = DateTime.now().toIso8601String().substring(11, 19);
     _logs.addLast('[$timestamp] $message');
@@ -607,6 +890,7 @@ class NearbyController extends ChangeNotifier {
   @override
   void dispose() {
     unawaited(_subscription.cancel());
+    _cancelQrDiscoveryTimeout();
     super.dispose();
   }
 }

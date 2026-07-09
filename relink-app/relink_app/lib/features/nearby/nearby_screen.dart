@@ -2,9 +2,27 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../core/theme/app_colors.dart';
+import '../../core/widgets/app_bottom_nav.dart';
+import '../../core/widgets/back_title_header.dart';
+import '../../core/widgets/relink_header.dart';
+import '../assistant/assistant_screen.dart';
 import 'nearby_controller.dart';
+import 'qr_create_screen.dart';
+import 'qr_scan_screen.dart';
+import 'widgets/radial_wave_loader.dart';
 
+/// 동기화 방식
+enum NearbySyncMode { bluetooth, qr }
+
+/// 탐색 진행 단계
+enum _NearbyPhase { idle, searching, found }
+
+/// 주변 기기 탐색 화면 (피그마 Frame 16, node 2:1324)
+/// 탐색 버튼 → 로딩(36:412) → 기기 목록(32:588) 순서로 전환되고,
+/// 실제 탐색/교환은 NearbyController(블루투스)가 담당한다.
 class NearbyScreen extends ConsumerStatefulWidget {
   const NearbyScreen({super.key});
 
@@ -13,276 +31,419 @@ class NearbyScreen extends ConsumerStatefulWidget {
 }
 
 class _NearbyScreenState extends ConsumerState<NearbyScreen> {
+  NearbySyncMode _syncMode = NearbySyncMode.bluetooth;
+  _NearbyPhase _phase = _NearbyPhase.idle;
+
   @override
   void initState() {
     super.initState();
+    // 화면에 들어오면 수신 대기(광고)를 시작한다. 광고를 자주 껐다 켜면
+    // endpoint ID가 바뀌어 상대가 죽은 ID로 연결을 시도하게 되므로
+    // 여기서 한 번만 켜고 유지한다.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) {
-        return;
-      }
-      unawaited(ref.read(nearbyControllerProvider).startPassiveAdvertising());
+      if (!mounted) return;
+      unawaited(ref.read(nearbyControllerProvider).checkPermissions());
     });
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final controller = ref.watch(nearbyControllerProvider);
+  Future<void> _startSearching() async {
+    final controller = ref.read(nearbyControllerProvider);
+    final messenger = ScaffoldMessenger.of(context);
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('RE:LINK Nearby')),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            _StatusPanel(controller: controller),
-            const SizedBox(height: 16),
-            _PermissionPanel(controller: controller),
-            const SizedBox(height: 16),
-            _ActionPanel(controller: controller),
-            if (controller.incomingExchangeRequest != null) ...[
-              const SizedBox(height: 16),
-              _IncomingRequestPanel(controller: controller),
-            ],
-            const SizedBox(height: 16),
-            _EndpointPanel(controller: controller),
-            const SizedBox(height: 16),
-            _LogPanel(logs: controller.logs),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _StatusPanel extends StatelessWidget {
-  const _StatusPanel({required this.controller});
-
-  final NearbyController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final connected = controller.connectedEndpointId;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Device', style: theme.textTheme.titleMedium),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            Chip(
-              avatar: const Icon(Icons.phone_android, size: 18),
-              label: Text(controller.deviceName),
-            ),
-            Chip(
-              avatar: const Icon(Icons.campaign, size: 18),
-              label: Text(
-                controller.isAdvertising ? 'Advertising' : 'Not advertising',
-              ),
-            ),
-            Chip(
-              avatar: const Icon(Icons.radar, size: 18),
-              label: Text(
-                controller.isDiscovering ? 'Discovering' : 'Not discovering',
-              ),
-            ),
-            Chip(
-              avatar: const Icon(Icons.link, size: 18),
-              label: Text(connected == null ? 'Disconnected' : 'Connected'),
-            ),
-            Chip(
-              avatar: const Icon(Icons.sync_alt, size: 18),
-              label: Text(controller.exchangeStatus.label),
-            ),
-          ],
-        ),
-        if (connected != null) ...[
-          const SizedBox(height: 8),
-          SelectableText(
-            'Endpoint: $connected',
-            style: theme.textTheme.bodySmall,
-          ),
-        ],
-        if (controller.lastError != null) ...[
-          const SizedBox(height: 8),
-          Text(
-            controller.lastError!,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.error,
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-class _PermissionPanel extends StatelessWidget {
-  const _PermissionPanel({required this.controller});
-
-  final NearbyController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final snapshot = controller.permissionSnapshot;
-    final canUseNearby = snapshot?.canUseNearby ?? false;
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border.all(color: theme.colorScheme.outlineVariant),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  canUseNearby ? Icons.verified_user : Icons.warning_amber,
-                  color: canUseNearby
-                      ? theme.colorScheme.primary
-                      : theme.colorScheme.error,
-                ),
-                const SizedBox(width: 8),
-                Text('Permissions', style: theme.textTheme.titleMedium),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(controller.permissionSummary),
-            if (snapshot?.androidSdkInt != null) ...[
-              const SizedBox(height: 4),
-              Text(
-                'Android SDK ${snapshot!.androidSdkInt}',
-                style: theme.textTheme.bodySmall,
-              ),
-            ],
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: controller.isBusy
-                      ? null
-                      : controller.checkPermissions,
-                  icon: const Icon(Icons.fact_check),
-                  label: const Text('Check'),
-                ),
-                FilledButton.icon(
-                  onPressed: controller.isBusy
-                      ? null
-                      : controller.requestPermissions,
-                  icon: const Icon(Icons.security),
-                  label: const Text('Request'),
-                ),
-                if (snapshot?.hasPermanentDenial ?? false)
-                  TextButton.icon(
-                    onPressed: controller.openSettings,
-                    icon: const Icon(Icons.settings),
-                    label: const Text('Open settings'),
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ActionPanel extends StatelessWidget {
-  const _ActionPanel({required this.controller});
-
-  final NearbyController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final discovering = controller.isDiscovering;
-    final canRequest = controller.canRequestExchange;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Nearby controls', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            FilledButton.icon(
-              onPressed: controller.isBusy
-                  ? null
-                  : discovering
-                  ? controller.stopDiscovery
-                  : controller.startDeviceSearch,
-              icon: Icon(discovering ? Icons.stop : Icons.radar),
-              label: Text(
-                discovering ? 'Stop discovery' : 'Start device search',
-              ),
-            ),
-            OutlinedButton.icon(
-              onPressed: canRequest ? controller.sendExchangeRequest : null,
-              icon: const Icon(Icons.swap_horiz),
-              label: const Text('Exchange request'),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-class _IncomingRequestPanel extends StatelessWidget {
-  const _IncomingRequestPanel({required this.controller});
-
-  final NearbyController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final request = controller.incomingExchangeRequest;
-
-    if (request == null) {
-      return const SizedBox.shrink();
+    await controller.requestPermissions();
+    if (!(controller.permissionSnapshot?.canUseNearby ?? false)) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(controller.permissionSummary)),
+      );
+      return;
     }
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border.all(color: theme.colorScheme.primary),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
+    if (mounted) setState(() => _phase = _NearbyPhase.searching);
+    await controller.startDeviceSearch();
+  }
+
+  void _cancelSearching() {
+    // 탐색만 멈추고 광고는 유지한다 (endpoint ID가 바뀌지 않게).
+    unawaited(ref.read(nearbyControllerProvider).stopDiscovery());
+    setState(() => _phase = _NearbyPhase.idle);
+  }
+
+  Future<void> _requestExchange() async {
+    // 선택한 기기로 연결 요청 → 상대 수락 시 양방향 동기화가 진행된다.
+    // 결과(synced/failed) 처리는 앱 루트 리스너가 담당한다.
+    await ref.read(nearbyControllerProvider).sendExchangeRequest();
+  }
+
+  /// 컨트롤러 상태 변화에 따라 화면 단계를 전환한다.
+  void _syncPhaseWithController(NearbyController controller) {
+    if (_phase == _NearbyPhase.searching && controller.endpoints.isNotEmpty) {
+      if (controller.selectedEndpointId == null) {
+        controller.selectEndpoint(controller.endpoints.first.id);
+      }
+      setState(() => _phase = _NearbyPhase.found);
+      return;
+    }
+    if (_phase != _NearbyPhase.idle &&
+        controller.exchangeStatus == NearbyExchangeStatus.synced) {
+      setState(() => _phase = _NearbyPhase.idle);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(nearbyControllerProvider, (_, controller) {
+      _syncPhaseWithController(controller);
+    });
+
+    switch (_phase) {
+      case _NearbyPhase.searching:
+        return _buildSearchingScreen();
+      case _NearbyPhase.found:
+        return _buildFoundScreen();
+      case _NearbyPhase.idle:
+        break;
+    }
+
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: SafeArea(
+        bottom: false,
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('정보교환 요청이 왔습니다!', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 4),
-            Text('요청자: ${request.senderName}'),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                FilledButton(
-                  onPressed: controller.isBusy
-                      ? null
-                      : controller.acceptExchangeRequest,
-                  child: const Text('수락'),
+            const RelinkHeader(),
+            Expanded(
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 120),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            _syncMode == NearbySyncMode.bluetooth
+                                ? '100m 이내 주변 기기를 탐색하려면 버튼을 눌러주세요'
+                                : 'QR을 생성하거나 스캔하려면 버튼을 눌러주세요',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                              height: 1.4,
+                              color: AppColors.textGuide,
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                          if (_syncMode == NearbySyncMode.bluetooth)
+                            _PillButton(label: '주변 기기 탐색', onTap: _startSearching)
+                          else
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _PillButton(
+                                  label: '생성',
+                                  onTap: () => Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => const QrCreateScreen(),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                _PillButton(
+                                  label: '스캔',
+                                  filled: false,
+                                  onTap: () => Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => const QrScanScreen(),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 30 + 75 + 10,
+                    child: Center(child: _buildSyncModeToggle()),
+                  ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 30,
+                    child: Center(
+                      child: AppBottomNav(
+                        activeTab: AppNavTab.nearby,
+                        onMapTap: () => Navigator.of(context)
+                            .popUntil((route) => route.isFirst),
+                        onAssistantTap: () =>
+                            Navigator.of(context).pushReplacement(
+                          MaterialPageRoute(
+                            builder: (_) => const AssistantScreen(),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 탐색 중 로딩 화면 (피그마 36:412)
+  /// 네비게이션 바 없이 로더와 안내 문구만 보여준다. 뒤로가기는 탐색을 취소한다.
+  Widget _buildSearchingScreen() {
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _cancelSearching();
+      },
+      child: Scaffold(
+        backgroundColor: Colors.white,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              const RelinkHeader(showMenu: false),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: const [
+                    RadialWaveLoader(size: 300),
+                    SizedBox(height: 64),
+                    Text(
+                      '잠시만 기다려주세요...',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        height: 1.4,
+                        color: AppColors.textGuide,
+                      ),
+                    ),
+                    SizedBox(height: 120),
+                  ],
                 ),
-                OutlinedButton(
-                  onPressed: controller.isBusy
-                      ? null
-                      : controller.rejectExchangeRequest,
-                  child: const Text('거절'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 기기 목록 화면 (피그마 Frame 44, node 32:588)
+  /// 뒤로가기(제스처/화살표)는 탐색 대기 화면으로 돌아간다.
+  Widget _buildFoundScreen() {
+    final controller = ref.watch(nearbyControllerProvider);
+    final endpoints = controller.endpoints;
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _cancelSearching();
+      },
+      child: Scaffold(
+        backgroundColor: Colors.white,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              BackTitleHeader(title: '주변 기기 탐색', onBack: _cancelSearching),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        '주변 기기 발견',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w600,
+                          height: 1.4,
+                          color: Color(0xFF555555),
+                        ),
+                      ),
+                      const Text(
+                        '연결할 팀원을 선택하세요',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          height: 1.4,
+                          color: AppColors.textGuide,
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      for (var i = 0; i < endpoints.length; i++) ...[
+                        if (i > 0) const SizedBox(height: 10),
+                        _DeviceTile(
+                          name: endpoints[i].name,
+                          deviceId: endpoints[i].id,
+                          selected:
+                              endpoints[i].id == controller.selectedEndpointId,
+                          onTap: () =>
+                              controller.selectEndpoint(endpoints[i].id),
+                        ),
+                      ],
+                      const Spacer(),
+                      _buildExchangeButton(),
+                    ],
+                  ),
                 ),
-              ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildExchangeButton() {
+    return GestureDetector(
+      onTap: _requestExchange,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 16),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: AppColors.navCenterActive,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: const Text(
+          '교환 요청',
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w500,
+            height: 1.4,
+            color: Colors.white,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSyncModeToggle() {
+    return Container(
+      padding: const EdgeInsets.all(5),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.all(Radius.circular(999)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _SyncModeItem(
+            iconAsset: 'assets/icons/icon_bluetooth.svg',
+            label: 'BLT',
+            selected: _syncMode == NearbySyncMode.bluetooth,
+            onTap: () =>
+                setState(() => _syncMode = NearbySyncMode.bluetooth),
+          ),
+          _SyncModeItem(
+            iconAsset: 'assets/icons/icon_qr.svg',
+            label: 'QR',
+            selected: _syncMode == NearbySyncMode.qr,
+            onTap: () => setState(() => _syncMode = NearbySyncMode.qr),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 파란 알약 버튼. [filled]가 false면 흰 배경에 파란 테두리 변형 (피그마 32:853)
+class _PillButton extends StatelessWidget {
+  const _PillButton({
+    required this.label,
+    required this.onTap,
+    this.filled = true,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+  final bool filled;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 14),
+        decoration: BoxDecoration(
+          color: filled ? AppColors.navCenterActive : Colors.white,
+          border: Border.all(
+            color: filled ? Colors.transparent : AppColors.navCenterActive,
+          ),
+          borderRadius: BorderRadius.circular(28),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            height: 1.4,
+            color: filled ? Colors.white : AppColors.navCenterActive,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 발견된 기기 한 줄 (피그마 36:347)
+class _DeviceTile extends StatelessWidget {
+  const _DeviceTile({
+    required this.name,
+    required this.deviceId,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String name;
+  final String deviceId;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFFEFF2FF) : const Color(0xFFFAFAFA),
+          // 비선택도 투명 테두리를 둬서 선택 시 크기가 변하지 않게 한다.
+          border: Border.all(
+            color: selected ? AppColors.navCenterActive : Colors.transparent,
+          ),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              name,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w500,
+                color: Color(0xFF6C6876),
+              ),
+            ),
+            Text(
+              deviceId,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w400,
+                color: Color(0xFF9D9AA3),
+              ),
             ),
           ],
         ),
@@ -291,84 +452,51 @@ class _IncomingRequestPanel extends StatelessWidget {
   }
 }
 
-class _EndpointPanel extends StatelessWidget {
-  const _EndpointPanel({required this.controller});
+class _SyncModeItem extends StatelessWidget {
+  const _SyncModeItem({
+    required this.iconAsset,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
 
-  final NearbyController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final endpoints = controller.endpoints;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Endpoints', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
-        if (endpoints.isEmpty)
-          const Text('No endpoints found yet.')
-        else
-          ...endpoints.map((endpoint) {
-            final selected = endpoint.id == controller.selectedEndpointId;
-            return Card(
-              margin: const EdgeInsets.only(bottom: 8),
-              child: ListTile(
-                selected: selected,
-                leading: const Icon(Icons.bluetooth_searching),
-                title: Text(endpoint.name),
-                subtitle: Text(endpoint.id),
-                onTap: () => controller.selectEndpoint(endpoint.id),
-                trailing: FilledButton(
-                  onPressed: controller.isBusy || controller.isConnecting
-                      ? null
-                      : () => controller.connectTo(endpoint.id),
-                  child: Text(
-                    controller.isConnecting && selected
-                        ? 'Requesting'
-                        : 'Exchange',
-                  ),
-                ),
-              ),
-            );
-          }),
-      ],
-    );
-  }
-}
-
-class _LogPanel extends StatelessWidget {
-  const _LogPanel({required this.logs});
-
-  final List<String> logs;
+  final String iconAsset;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Event log', style: theme.textTheme.titleMedium),
-        const SizedBox(height: 8),
-        if (logs.isEmpty)
-          const Text('No events yet.')
-        else
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: SelectableText(
-                logs.join('\n'),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  fontFamily: 'monospace',
+    final color =
+        selected ? AppColors.primary : AppColors.toggleInactive;
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: SizedBox(
+        width: 100,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 5),
+          child: Column(
+            children: [
+              SvgPicture.asset(
+                iconAsset,
+                width: 24,
+                height: 24,
+                colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+              ),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  height: 1.4,
+                  color: color,
                 ),
               ),
-            ),
+            ],
           ),
-      ],
+        ),
+      ),
     );
   }
 }

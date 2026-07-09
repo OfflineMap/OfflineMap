@@ -1,0 +1,76 @@
+import '../data/models/survival_info.dart';
+
+/// 자연어 분석 결과. 화면에서 사용자가 수정할 수 있도록 값만 담는다.
+class SosAnalysis {
+  const SosAnalysis({
+    required this.needs,
+    required this.urgency,
+    required this.vulnerable,
+    this.peopleCount,
+  });
+
+  /// WATER/FOOD/MEDICINE/DANGER/SHELTER/SOS wire 문자열 목록
+  final List<String> needs;
+  final Urgency urgency;
+  final bool vulnerable;
+  final int? peopleCount;
+}
+
+/// 룰 기반 자연어 분석 엔진 (docs/ai-rule-policy.md)
+/// 런타임 AI API 없이 키워드 분류만 수행한다.
+class AiRuleService {
+  const AiRuleService();
+
+  static const Map<String, List<String>> _keywordTable = {
+    'WATER': ['물', '식수', '목마름', '탈수'],
+    'FOOD': ['밥', '식량', '음식', '배고픔'],
+    'MEDICINE': ['약', '응급', '상처', '다침', '다쳤', '피', '골절'],
+    'DANGER': ['불', '연기', '붕괴', '위험', '무너짐', '무너졌'],
+    'SHELTER': ['대피', '안전', '쉴 곳'],
+    'SOS': ['고립', '갇힘', '갇혔', '구조'],
+  };
+
+  static const List<String> _vulnerableKeywords = [
+    '노인',
+    '할머니',
+    '할아버지',
+    '아이',
+    '임산부',
+  ];
+
+  static final RegExp _peopleCountPattern = RegExp(r'(\d+)\s*명');
+
+  SosAnalysis analyze(String text) {
+    final needs = <String>[];
+    for (final entry in _keywordTable.entries) {
+      if (entry.value.any(text.contains)) {
+        needs.add(entry.key);
+      }
+    }
+    final vulnerable = _vulnerableKeywords.any(text.contains);
+    return SosAnalysis(
+      needs: needs,
+      urgency: _judgeUrgency(needs, vulnerable),
+      vulnerable: vulnerable,
+      peopleCount: _extractPeopleCount(text),
+    );
+  }
+
+  /// 부상=MEDICINE, 물 부족=WATER, 고립=SOS 감지 기준 (docs/ai-rule-policy.md)
+  Urgency _judgeUrgency(List<String> needs, bool vulnerable) {
+    final injured = needs.contains('MEDICINE');
+    final waterShortage = needs.contains('WATER');
+    final isolated = needs.contains('SOS');
+
+    if (injured && waterShortage && vulnerable) return Urgency.critical;
+    if (injured || isolated) return Urgency.high;
+    if (waterShortage || needs.contains('FOOD')) return Urgency.medium;
+    return Urgency.low;
+  }
+
+  int? _extractPeopleCount(String text) {
+    final match = _peopleCountPattern.firstMatch(text);
+    if (match == null) return null;
+    return int.tryParse(match.group(1)!);
+  }
+}
