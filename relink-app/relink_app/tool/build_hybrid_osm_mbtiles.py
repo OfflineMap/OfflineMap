@@ -232,21 +232,21 @@ def make_geojsons():
     return korea_geojson, daegu_geojson
 
 
-def iter_coords(geometry):
+def iter_parts(geometry):
     kind = geometry.get("type")
     coords = geometry.get("coordinates") or []
     if kind == "LineString":
-        yield coords
+        yield False, coords
     elif kind == "Polygon":
         for ring in coords:
-            yield ring
+            yield True, ring
     elif kind == "MultiLineString":
         for line in coords:
-            yield line
+            yield False, line
     elif kind == "MultiPolygon":
         for polygon in coords:
             for ring in polygon:
-                yield ring
+                yield True, ring
 
 
 def feature_kind(properties):
@@ -313,10 +313,10 @@ def load_features(path, zooms, specs):
         parts = []
         lon_values = []
         lat_values = []
-        for coords in iter_coords(geometry):
+        for is_area, coords in iter_parts(geometry):
             clean = [(float(lon), float(lat)) for lon, lat, *_ in coords]
             if len(clean) >= 2:
-                parts.append(clean)
+                parts.append((is_area, clean))
                 lon_values.extend(lon for lon, _ in clean)
                 lat_values.extend(lat for _, lat in clean)
         if not parts:
@@ -352,9 +352,9 @@ def draw_tile(features, tile_x, tile_y, zoom):
     areas = []
     lines = []
     for kind, properties, parts in features:
-        for part in parts:
+        for is_area, part in parts:
             points = project_part(part, tile_x, tile_y, zoom)
-            if kind in {"green", "water", "land", "building"} and len(points) >= 3:
+            if is_area and kind in {"green", "water", "land", "building"} and len(points) >= 3:
                 areas.append((kind, points))
             elif kind in {"road", "water"}:
                 lines.append((kind, properties, points))
