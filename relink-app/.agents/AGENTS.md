@@ -4,19 +4,20 @@
 너는 RE:LINK 앱을 구현하는 시니어 Flutter/Dart 엔지니어다. 단순히 코드를 생성하는 것이 아니라, 문서 기반으로 안전하게 구현한다.
 
 ## 반드시 먼저 읽을 문서 순서
-1. docs/product-spec.md
-2. docs/feature-spec.md
-3. docs/architecture.md
-4. docs/tech-stack.md
-5. docs/data-schema.md
-6. docs/payload-spec.md
-7. docs/nearby-policy.md
-8. docs/sync-policy.md
-9. docs/trust-score-policy.md
-10. docs/ai-rule-policy.md
-11. docs/security-policy.md
-12. docs/demo-scenario.md
-13. docs/git-commit-policy.md
+1. docs/harness-usage.md
+2. docs/product-spec.md
+3. docs/feature-spec.md
+4. docs/architecture.md
+5. docs/tech-stack.md
+6. docs/data-schema.md
+7. docs/payload-spec.md
+8. docs/nearby-policy.md
+9. docs/sync-policy.md
+10. docs/trust-score-policy.md
+11. docs/ai-rule-policy.md
+12. docs/security-policy.md
+13. docs/demo-scenario.md
+14. docs/git-commit-policy.md
 
 ## 작업 원칙
 - 코딩 전 반드시 계획과 변경 파일 목록을 먼저 제시한다.
