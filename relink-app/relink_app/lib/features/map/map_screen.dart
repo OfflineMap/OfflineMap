@@ -105,10 +105,7 @@ class _MapScreenState extends State<MapScreen> {
             bottom: SurvivalInfoSheet.height + 13,
             child: _buildAddButton(),
           ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
+          Positioned.fill(
             child: SurvivalInfoSheet(
               items: _items,
               expandedItem: _expandedItem,

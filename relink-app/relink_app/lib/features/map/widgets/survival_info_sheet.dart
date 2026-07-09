@@ -19,7 +19,8 @@ class SurvivalSheetItem {
 }
 
 /// 지도 아래 생존 정보 시트 (목록: 피그마 2:1278, 상세: 43:324)
-/// 항목을 탭하면 상세로 펼쳐지고, 아래로 드래그하면 목록으로 돌아간다.
+/// 목록은 드래그로 1행/2행/전체 화면에 스냅되고,
+/// 항목을 탭하면 상세로 펼쳐지며 아래로 드래그하면 목록으로 돌아간다.
 class SurvivalInfoSheet extends StatelessWidget {
   const SurvivalInfoSheet({
     super.key,
@@ -40,59 +41,103 @@ class SurvivalInfoSheet extends StatelessWidget {
   /// 상세 뷰의 정보 수정 버튼 동작
   final ValueChanged<SurvivalSheetItem>? onEdit;
 
-  static const double height = 260;
+  // 스냅 높이 계산용: 핸들 영역 + 타일/간격 + 하단 네비가 덮는 영역
+  static const double _topArea = 8 + 3 + 25;
+  static const double _tileHeight = 80;
+  static const double _tileGap = 20;
+  static const double _navZone = 31 + 75;
+
+  /// 한 행이 보이는 높이
+  static const double oneRowHeight = _topArea + _tileHeight + _navZone;
+
+  /// 두 행이 보이는 높이 (기본)
+  static const double height =
+      _topArea + _tileHeight * 2 + _tileGap + _navZone;
+
   static const double expandedHeight = 480;
 
   @override
   Widget build(BuildContext context) {
-    final expanded = expandedItem != null;
+    if (expandedItem != null) return _buildDetail();
+    return _buildDraggableList();
+  }
 
-    return GestureDetector(
-      onVerticalDragUpdate: expanded
-          ? (details) {
-              if (details.delta.dy > 8) onCollapse?.call();
-            }
-          : null,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeOutCubic,
-        height: expanded ? expandedHeight : height,
-        width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(30, 8, 30, 20),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.only(
-            topLeft: Radius.circular(50),
-            topRight: Radius.circular(50),
+  Widget _buildDetail() {
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: GestureDetector(
+        onVerticalDragUpdate: (details) {
+          if (details.delta.dy > 8) onCollapse?.call();
+        },
+        child: Container(
+          height: expandedHeight,
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(30, 8, 30, 20),
+          decoration: _sheetDecoration,
+          child: Column(
+            children: [
+              _buildHandle(),
+              const SizedBox(height: 25),
+              Expanded(
+                child: _SurvivalInfoDetail(item: expandedItem!, onEdit: onEdit),
+              ),
+            ],
           ),
         ),
-        child: Column(
-          children: [
-            Container(
-              width: 50,
-              height: 3,
-              decoration: BoxDecoration(
-                color: AppColors.sheetHandle,
-                borderRadius: BorderRadius.circular(2),
-              ),
+      ),
+    );
+  }
+
+  Widget _buildDraggableList() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxHeight = constraints.maxHeight;
+        double sizeOf(double height) => (height / maxHeight).clamp(0.0, 1.0);
+        final oneRowSize = sizeOf(oneRowHeight);
+        final twoRowSize = sizeOf(height);
+
+        return DraggableScrollableSheet(
+          initialChildSize: twoRowSize,
+          minChildSize: oneRowSize,
+          maxChildSize: 1,
+          snap: true,
+          snapSizes: [twoRowSize],
+          builder: (context, scrollController) => Container(
+            decoration: _sheetDecoration,
+            child: ListView(
+              controller: scrollController,
+              physics: const ClampingScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(30, 8, 30, _navZone + 20),
+              children: [
+                Center(child: _buildHandle()),
+                const SizedBox(height: 25),
+                for (var i = 0; i < items.length; i++) ...[
+                  if (i > 0) const SizedBox(height: _tileGap),
+                  _SurvivalInfoTile(item: items[i], onTap: onItemTap),
+                ],
+              ],
             ),
-            const SizedBox(height: 25),
-            Expanded(
-              child: expanded
-                  ? _SurvivalInfoDetail(item: expandedItem!, onEdit: onEdit)
-                  : ListView.separated(
-                      padding: EdgeInsets.zero,
-                      physics: const ClampingScrollPhysics(),
-                      itemCount: items.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 20),
-                      itemBuilder: (context, index) => _SurvivalInfoTile(
-                        item: items[index],
-                        onTap: onItemTap,
-                      ),
-                    ),
-            ),
-          ],
-        ),
+          ),
+        );
+      },
+    );
+  }
+
+  static const BoxDecoration _sheetDecoration = BoxDecoration(
+    color: Colors.white,
+    borderRadius: BorderRadius.only(
+      topLeft: Radius.circular(50),
+      topRight: Radius.circular(50),
+    ),
+  );
+
+  Widget _buildHandle() {
+    return Container(
+      width: 50,
+      height: 3,
+      decoration: BoxDecoration(
+        color: AppColors.sheetHandle,
+        borderRadius: BorderRadius.circular(2),
       ),
     );
   }
