@@ -4,7 +4,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../theme/app_colors.dart';
 
 /// 현재 활성화된 네비 탭
-enum AppNavTab { map, assistant }
+enum AppNavTab { map, nearby, assistant }
 
 /// 플로팅 하단 네비게이션 (피그마 14:1371, 21:461)
 /// 지도 / 등록(중앙) / 어시스턴트 세 자리. 활성 탭 아이콘은 파란 변형을 쓴다.
@@ -66,7 +66,9 @@ class AppBottomNav extends StatelessWidget {
               height: 44,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: AppColors.navCenterButton,
+                color: activeTab == AppNavTab.nearby
+                    ? AppColors.navCenterActive
+                    : AppColors.navCenterButton,
                 borderRadius: BorderRadius.circular(12),
               ),
               child: SvgPicture.asset(

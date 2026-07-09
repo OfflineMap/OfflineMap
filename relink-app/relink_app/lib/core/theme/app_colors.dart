@@ -34,6 +34,15 @@ class AppColors {
   /// 하단 네비 중앙 버튼
   static const Color navCenterButton = Color(0xFF222222);
 
+  /// 하단 네비 중앙 버튼 활성 상태 / Nearby 탐색 버튼
+  static const Color navCenterActive = Color(0xFF245CF7);
+
+  /// BLT/QR 토글 비활성
+  static const Color toggleInactive = Color(0xFFA3A3A3);
+
+  /// 안내 문구
+  static const Color textGuide = Color(0xFF8D8D8D);
+
   /// 바텀시트 핸들
   static const Color sheetHandle = Color(0xFFAAAAAA);
 

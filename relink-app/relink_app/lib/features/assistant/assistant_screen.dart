@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../core/widgets/app_bottom_nav.dart';
+import '../../core/widgets/relink_header.dart';
+import '../nearby/nearby_screen.dart';
 import 'widgets/chat_bubbles.dart';
 
 /// 채팅 메시지 데이터
@@ -64,7 +66,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
         bottom: false,
         child: Column(
           children: [
-            _buildHeader(),
+            const RelinkHeader(),
             Expanded(
               child: Stack(
                 children: [
@@ -95,7 +97,14 @@ class _AssistantScreenState extends State<AssistantScreen> {
                     child: Center(
                       child: AppBottomNav(
                         activeTab: AppNavTab.assistant,
-                        onMapTap: () => Navigator.of(context).pop(),
+                        onMapTap: () => Navigator.of(context)
+                            .popUntil((route) => route.isFirst),
+                        onCenterTap: () =>
+                            Navigator.of(context).pushReplacement(
+                          MaterialPageRoute(
+                            builder: (_) => const NearbyScreen(),
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -104,33 +113,6 @@ class _AssistantScreenState extends State<AssistantScreen> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildHeader() {
-    return Padding(
-      padding: const EdgeInsets.all(20),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          const Text(
-            'ReLink',
-            style: TextStyle(
-              fontFamily: 'Manrope',
-              fontSize: 24,
-              fontWeight: FontWeight.w800,
-              height: 32 / 24,
-              letterSpacing: -0.6,
-              color: Colors.black,
-            ),
-          ),
-          SvgPicture.asset(
-            'assets/icons/icon_hamburger.svg',
-            width: 14,
-            height: 10,
-          ),
-        ],
       ),
     );
   }
