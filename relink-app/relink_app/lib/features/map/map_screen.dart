@@ -1,0 +1,116 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+
+import '../../core/widgets/app_bottom_nav.dart';
+import '../../core/theme/app_colors.dart';
+import 'widgets/danger_map_pin.dart';
+import 'widgets/map_header.dart';
+import 'widgets/survival_info_sheet.dart';
+
+/// 지도 홈 화면 (피그마 Frame 1, node 1:1030)
+/// 상단 검색/탭 + 오프라인 지도 + 위험 핀 + 정보 시트 + 플로팅 네비.
+class MapScreen extends StatefulWidget {
+  const MapScreen({super.key});
+
+  @override
+  State<MapScreen> createState() => _MapScreenState();
+}
+
+class _MapScreenState extends State<MapScreen> {
+  static const List<String> _categories = ['식수', '식량', '의약품', '위험지역', '대피소'];
+
+  // TODO: prompts/04에서 SurvivalRepository와 연결한다. 지금은 피그마 데모 데이터.
+  static const List<SurvivalSheetItem> _demoItems = [
+    SurvivalSheetItem(
+      title: '성수 대피소 급수지',
+      statusLabel: '좋음',
+      address: '서울특별시 성동구 성수동 123-45',
+    ),
+    SurvivalSheetItem(
+      title: '성수 대피소 급수지',
+      statusLabel: '좋음',
+      address: '서울특별시 성동구 성수동 123-45',
+    ),
+  ];
+
+  int _selectedCategory = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            MapHeader(
+              categories: _categories,
+              selectedIndex: _selectedCategory,
+              onCategorySelected: (index) =>
+                  setState(() => _selectedCategory = index),
+            ),
+            Expanded(child: _buildMapArea()),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMapArea() {
+    return ClipRect(
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: Image.asset(
+              'assets/maps/demo_map.png',
+              fit: BoxFit.cover,
+            ),
+          ),
+          // TODO: 핀 좌표는 prompts/04에서 SurvivalInfo.x/y 기반으로 배치한다.
+          const Positioned(left: 124, top: 99, child: DangerMapPin()),
+          Positioned(
+            right: 20,
+            bottom: SurvivalInfoSheet.height + 13,
+            child: _buildAddButton(),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: SurvivalInfoSheet(items: _demoItems),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 31,
+            child: const Center(child: AppBottomNav()),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAddButton() {
+    return Container(
+      width: 50,
+      height: 50,
+      alignment: Alignment.center,
+      decoration: const BoxDecoration(
+        color: AppColors.primary,
+        shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x4D000000),
+            offset: Offset(0, 6),
+            blurRadius: 12,
+          ),
+        ],
+      ),
+      child: SvgPicture.asset(
+        'assets/icons/icon_plus.svg',
+        width: 24,
+        height: 24,
+      ),
+    );
+  }
+}

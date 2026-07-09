@@ -1,30 +1,25 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:relink_app/main.dart';
+import 'package:relink_app/features/map/map_screen.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  testWidgets('지도 홈 화면이 헤더와 목록을 표시한다', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: MapScreen()));
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    expect(find.text('생존 정보를 입력해주세요'), findsOneWidget);
+    expect(find.text('식수'), findsOneWidget);
+    expect(find.text('대피소'), findsOneWidget);
+    expect(find.text('성수 대피소 급수지'), findsNWidgets(2));
+    expect(find.text('좋음'), findsNWidgets(2));
+  });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
+  testWidgets('탭을 누르면 선택 상태가 바뀐다', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: MapScreen()));
+
+    await tester.tap(find.text('식량'));
     await tester.pump();
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    final selected = tester.widget<Text>(find.text('식량'));
+    expect(selected.style?.fontWeight, FontWeight.w600);
   });
 }
