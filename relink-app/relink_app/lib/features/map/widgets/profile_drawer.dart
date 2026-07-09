@@ -115,19 +115,6 @@ class _ProfileDrawerState extends State<ProfileDrawer> {
                         ),
                       ),
               ),
-              // TODO: 로그아웃 동작과 연결한다.
-              Align(
-                alignment: Alignment.centerRight,
-                child: Text(
-                  '로그아웃',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    height: 1.4,
-                    color: Colors.red,
-                  ),
-                ),
-              ),
             ],
           ),
         ),

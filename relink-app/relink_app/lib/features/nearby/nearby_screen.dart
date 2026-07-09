@@ -9,6 +9,7 @@ import '../../core/widgets/app_bottom_nav.dart';
 import '../../core/widgets/back_title_header.dart';
 import '../../core/widgets/relink_header.dart';
 import '../assistant/assistant_screen.dart';
+import '../map/widgets/profile_drawer.dart';
 import 'nearby_controller.dart';
 import 'qr_create_screen.dart';
 import 'qr_scan_screen.dart';
@@ -31,6 +32,8 @@ class NearbyScreen extends ConsumerStatefulWidget {
 }
 
 class _NearbyScreenState extends ConsumerState<NearbyScreen> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+
   NearbySyncMode _syncMode = NearbySyncMode.bluetooth;
   _NearbyPhase _phase = _NearbyPhase.idle;
 
@@ -99,12 +102,17 @@ class _NearbyScreenState extends ConsumerState<NearbyScreen> {
     }
 
     return Scaffold(
+      key: _scaffoldKey,
       backgroundColor: Colors.white,
+      endDrawer: const ProfileDrawer(),
+      drawerScrimColor: const Color(0x66000000),
       body: SafeArea(
         bottom: false,
         child: Column(
           children: [
-            const RelinkHeader(),
+            RelinkHeader(
+              onMenuTap: () => _scaffoldKey.currentState?.openEndDrawer(),
+            ),
             Expanded(
               child: Stack(
                 children: [
