@@ -38,4 +38,41 @@ void main() {
     expect(result.cards.map((card) => card.id), contains('general-triage'));
     expect(result.answer, contains('가장 먼저'));
   });
+
+  test('오프라인 지식카드는 다양한 재난을 넓게 커버한다', () {
+    expect(rag.knowledgeCardCount, greaterThanOrEqualTo(25));
+  });
+
+  test('가스 누출 질문에 환기와 화기 차단을 답한다', () {
+    final analysis = ai.analyze('가스 냄새가 심하고 폭발할까봐 무서워요');
+
+    final result = rag.answer(
+      input: '가스 냄새가 심하고 폭발할까봐 무서워요',
+      analysis: analysis,
+    );
+
+    expect(result.cards.map((card) => card.id), contains('gas-leak'));
+    expect(result.answer, contains('불꽃'));
+  });
+
+  test('폭염 질문에 냉방과 탈진 대응을 답한다', () {
+    final analysis = ai.analyze('폭염이라 아이가 어지럽고 탈진한 것 같아요');
+
+    final result = rag.answer(
+      input: '폭염이라 아이가 어지럽고 탈진한 것 같아요',
+      analysis: analysis,
+    );
+
+    expect(result.cards.map((card) => card.id), contains('heat-illness'));
+    expect(result.answer, contains('시원한'));
+  });
+
+  test('화학물질 질문에 노출 차단과 신고를 답한다', () {
+    final analysis = ai.analyze('화학물질 냄새가 나고 눈이 따가워요');
+
+    final result = rag.answer(input: '화학물질 냄새가 나고 눈이 따가워요', analysis: analysis);
+
+    expect(result.cards.map((card) => card.id), contains('chemical-exposure'));
+    expect(result.answer, contains('노출'));
+  });
 }
