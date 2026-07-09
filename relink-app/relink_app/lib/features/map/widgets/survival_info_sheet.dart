@@ -27,6 +27,7 @@ class SurvivalInfoSheet extends StatelessWidget {
     this.expandedItem,
     this.onItemTap,
     this.onCollapse,
+    this.onEdit,
   });
 
   final List<SurvivalSheetItem> items;
@@ -35,6 +36,9 @@ class SurvivalInfoSheet extends StatelessWidget {
   final SurvivalSheetItem? expandedItem;
   final ValueChanged<SurvivalSheetItem>? onItemTap;
   final VoidCallback? onCollapse;
+
+  /// 상세 뷰의 정보 수정 버튼 동작
+  final ValueChanged<SurvivalSheetItem>? onEdit;
 
   static const double height = 260;
   static const double expandedHeight = 480;
@@ -75,7 +79,7 @@ class SurvivalInfoSheet extends StatelessWidget {
             const SizedBox(height: 25),
             Expanded(
               child: expanded
-                  ? _SurvivalInfoDetail(item: expandedItem!)
+                  ? _SurvivalInfoDetail(item: expandedItem!, onEdit: onEdit)
                   : ListView.separated(
                       padding: EdgeInsets.zero,
                       physics: const ClampingScrollPhysics(),
@@ -96,9 +100,10 @@ class SurvivalInfoSheet extends StatelessWidget {
 
 /// 항목 상세 뷰 (피그마 43:324)
 class _SurvivalInfoDetail extends StatelessWidget {
-  const _SurvivalInfoDetail({required this.item});
+  const _SurvivalInfoDetail({required this.item, this.onEdit});
 
   final SurvivalSheetItem item;
+  final ValueChanged<SurvivalSheetItem>? onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -171,21 +176,23 @@ class _SurvivalInfoDetail extends StatelessWidget {
         const Spacer(),
         Row(
           children: [
-            // TODO: 정보 수정 화면과 연결한다.
-            Container(
-              width: 110,
-              height: 56,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                border: Border.all(color: AppColors.navCenterActive),
-                borderRadius: BorderRadius.circular(24),
-              ),
-              child: const Text(
-                '정보 수정',
-                style: TextStyle(
-                  fontSize: 16,
-                  height: 24 / 16,
-                  color: AppColors.navCenterActive,
+            GestureDetector(
+              onTap: onEdit == null ? null : () => onEdit!(item),
+              child: Container(
+                width: 110,
+                height: 56,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  border: Border.all(color: AppColors.navCenterActive),
+                  borderRadius: BorderRadius.circular(24),
+                ),
+                child: const Text(
+                  '정보 수정',
+                  style: TextStyle(
+                    fontSize: 16,
+                    height: 24 / 16,
+                    color: AppColors.navCenterActive,
+                  ),
                 ),
               ),
             ),

@@ -42,8 +42,23 @@ class _MapScreenState extends State<MapScreen> {
     ),
   ];
 
+  final List<SurvivalSheetItem> _items = [..._demoItems];
+
   int _selectedCategory = 0;
   SurvivalSheetItem? _expandedItem;
+
+  /// 정보 수정 버튼: 등록 화면을 수정 모드로 열고 결과를 목록/상세에 반영한다.
+  Future<void> _editItem(SurvivalSheetItem item) async {
+    final updated = await Navigator.of(context).push<SurvivalSheetItem>(
+      MaterialPageRoute(builder: (_) => InfoRegisterScreen(editItem: item)),
+    );
+    if (updated == null || !mounted) return;
+    setState(() {
+      final index = _items.indexOf(item);
+      if (index != -1) _items[index] = updated;
+      _expandedItem = updated;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -88,10 +103,11 @@ class _MapScreenState extends State<MapScreen> {
             right: 0,
             bottom: 0,
             child: SurvivalInfoSheet(
-              items: _demoItems,
+              items: _items,
               expandedItem: _expandedItem,
               onItemTap: (item) => setState(() => _expandedItem = item),
               onCollapse: () => setState(() => _expandedItem = null),
+              onEdit: _editItem,
             ),
           ),
           // 상세 시트가 열리면 하단 네비를 숨겨 버튼이 가려지지 않게 한다.

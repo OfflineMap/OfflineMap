@@ -3,6 +3,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/back_title_header.dart';
+import 'widgets/survival_info_sheet.dart';
 
 /// 정보 등록 카테고리 (피그마 21:316)
 class _Category {
@@ -16,8 +17,12 @@ class _Category {
 
 /// 정보 등록 화면 (피그마 Frame 34, node 21:284)
 /// 지도 + 버튼에서 진입해 카테고리/제목/설명/상태를 입력한다.
+/// [editItem]을 주면 수정 모드로 동작해 기존 값을 채우고,
+/// 완료 시 수정된 [SurvivalSheetItem]을 pop 결과로 돌려준다.
 class InfoRegisterScreen extends StatefulWidget {
-  const InfoRegisterScreen({super.key});
+  const InfoRegisterScreen({super.key, this.editItem});
+
+  final SurvivalSheetItem? editItem;
 
   @override
   State<InfoRegisterScreen> createState() => _InfoRegisterScreenState();
@@ -43,6 +48,20 @@ class _InfoRegisterScreenState extends State<InfoRegisterScreen> {
   int _selectedCategory = 0;
   int _selectedStatus = 0;
 
+  bool get _isEdit => widget.editItem != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final item = widget.editItem;
+    if (item != null) {
+      _titleController.text = item.title;
+      _descriptionController.text = item.description;
+      final statusIndex = _statusLabels.indexOf(item.statusLabel);
+      if (statusIndex != -1) _selectedStatus = statusIndex;
+    }
+  }
+
   @override
   void dispose() {
     _titleController.dispose();
@@ -52,6 +71,19 @@ class _InfoRegisterScreenState extends State<InfoRegisterScreen> {
 
   // TODO: SurvivalRepository와 연결해 실제 저장한다. 지금은 화면만 동작.
   void _submit() {
+    if (_isEdit) {
+      final title = _titleController.text.trim();
+      final updated = SurvivalSheetItem(
+        title: title.isEmpty ? widget.editItem!.title : title,
+        statusLabel: _statusLabels[_selectedStatus],
+        address: widget.editItem!.address,
+        description: _descriptionController.text.trim(),
+      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('정보가 수정되었습니다')));
+      Navigator.of(context).pop(updated);
+      return;
+    }
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('정보가 등록되었습니다')));
     Navigator.of(context).pop();
@@ -64,7 +96,7 @@ class _InfoRegisterScreenState extends State<InfoRegisterScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            const BackTitleHeader(title: '정보 등록'),
+            BackTitleHeader(title: _isEdit ? '정보 수정' : '정보 등록'),
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(20, 20, 20, 40),
@@ -360,9 +392,9 @@ class _InfoRegisterScreenState extends State<InfoRegisterScreen> {
           borderRadius: BorderRadius.circular(20),
         ),
         alignment: Alignment.center,
-        child: const Text(
-          '등록',
-          style: TextStyle(
+        child: Text(
+          _isEdit ? '수정' : '등록',
+          style: const TextStyle(
             fontSize: 17,
             fontWeight: FontWeight.w500,
             height: 1.4,
