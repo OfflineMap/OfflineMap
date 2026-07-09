@@ -3,18 +3,19 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 /// 카테고리별 지도 핀 색/아이콘 (피그마 39:796 컴포넌트 셋)
 enum MapPinCategory {
-  danger(Color(0xFFFF0E0E), Color(0xFFFF383C),
+  danger('위험', Color(0xFFFF0E0E), Color(0xFFFF383C),
       'assets/icons/icon_danger.svg', 30, 30),
-  water(Color(0xFF3763DE), Color(0xFF3763DE),
+  water('식수', Color(0xFF3763DE), Color(0xFF3763DE),
       'assets/icons/icon_cat_water.svg', 30, 30),
-  medicine(Color(0xFF29A339), Color(0xFF29A339),
+  medicine('의약품', Color(0xFF29A339), Color(0xFF29A339),
       'assets/icons/icon_pin_pill.svg', 30, 30),
-  shelter(Color(0xFF222222), Color(0xFF222222),
+  shelter('대피소', Color(0xFF222222), Color(0xFF222222),
       'assets/icons/icon_pin_shelter.svg', 30, 24),
-  food(Color(0xFF67463F), Color(0xFF67463F),
+  food('식량', Color(0xFF67463F), Color(0xFF67463F),
       'assets/icons/icon_pin_food.svg', 30, 30);
 
   const MapPinCategory(
+    this.label,
     this.background,
     this.tail,
     this.icon,
@@ -22,6 +23,7 @@ enum MapPinCategory {
     this.iconHeight,
   );
 
+  final String label;
   final Color background;
   final Color tail;
   final String icon;

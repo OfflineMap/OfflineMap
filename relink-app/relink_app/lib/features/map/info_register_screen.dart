@@ -3,17 +3,8 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/back_title_header.dart';
+import 'widgets/category_map_pin.dart';
 import 'widgets/survival_info_sheet.dart';
-
-/// 정보 등록 카테고리 (피그마 21:316)
-class _Category {
-  const _Category(this.label, this.icon, this.iconWidth, this.iconHeight);
-
-  final String label;
-  final String icon;
-  final double iconWidth;
-  final double iconHeight;
-}
 
 /// 정보 등록 화면 (피그마 Frame 34, node 21:284)
 /// 지도 + 버튼에서 진입해 카테고리/제목/설명/상태를 입력한다.
@@ -29,14 +20,8 @@ class InfoRegisterScreen extends StatefulWidget {
 }
 
 class _InfoRegisterScreenState extends State<InfoRegisterScreen> {
-  static const List<_Category> _categories = [
-    _Category('식수', 'assets/icons/icon_cat_water.svg', 30, 30),
-    _Category('식량', 'assets/icons/icon_cat_food.svg', 27.5, 27.5),
-    _Category('의료', 'assets/icons/icon_cat_medical.svg', 25, 25),
-    _Category('전력', 'assets/icons/icon_cat_power.svg', 16.25, 25),
-    _Category('숙박', 'assets/icons/icon_cat_lodging.svg', 20, 22.5),
-    _Category('기타', 'assets/icons/icon_cat_etc.svg', 20, 5),
-  ];
+  // 지도 핀 컴포넌트(MapPinCategory)와 같은 카테고리를 쓴다.
+  static const List<MapPinCategory> _categories = MapPinCategory.values;
   static const List<String> _statusLabels = ['좋음', '보통', '나쁨'];
 
   static const Color _border = Color(0xFFE5E5E5);
@@ -145,15 +130,20 @@ class _InfoRegisterScreenState extends State<InfoRegisterScreen> {
   }
 
   Widget _buildCategoryGrid() {
+    final rowCount = (_categories.length / 3).ceil();
     return Column(
       children: [
-        for (var row = 0; row < 2; row++) ...[
+        for (var row = 0; row < rowCount; row++) ...[
           if (row > 0) const SizedBox(height: 16),
           Row(
             children: [
               for (var col = 0; col < 3; col++) ...[
                 if (col > 0) const SizedBox(width: 16),
-                Expanded(child: _buildCategoryTile(row * 3 + col)),
+                Expanded(
+                  child: row * 3 + col < _categories.length
+                      ? _buildCategoryTile(row * 3 + col)
+                      : const SizedBox.shrink(),
+                ),
               ],
             ],
           ),
@@ -201,9 +191,10 @@ class _InfoRegisterScreenState extends State<InfoRegisterScreen> {
                   category.icon,
                   width: category.iconWidth,
                   height: category.iconHeight,
-                  colorFilter: selected
-                      ? const ColorFilter.mode(Colors.white, BlendMode.srcIn)
-                      : null,
+                  colorFilter: ColorFilter.mode(
+                    selected ? Colors.white : category.background,
+                    BlendMode.srcIn,
+                  ),
                 ),
               ),
             ),
