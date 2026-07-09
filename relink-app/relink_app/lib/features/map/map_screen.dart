@@ -3,6 +3,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../core/widgets/app_bottom_nav.dart';
 import '../../core/theme/app_colors.dart';
+import '../assistant/assistant_screen.dart';
 import 'widgets/danger_map_pin.dart';
 import 'widgets/map_header.dart';
 import 'widgets/survival_info_sheet.dart';
@@ -83,7 +84,15 @@ class _MapScreenState extends State<MapScreen> {
             left: 0,
             right: 0,
             bottom: 31,
-            child: const Center(child: AppBottomNav()),
+            child: Center(
+              child: AppBottomNav(
+                onAssistantTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const AssistantScreen(),
+                  ),
+                ),
+              ),
+            ),
           ),
         ],
       ),
