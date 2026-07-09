@@ -8,6 +8,7 @@ import '../nearby/nearby_screen.dart';
 import 'info_register_screen.dart';
 import 'widgets/danger_map_pin.dart';
 import 'widgets/map_header.dart';
+import 'widgets/profile_drawer.dart';
 import 'widgets/survival_info_sheet.dart';
 
 /// 지도 홈 화면 (피그마 Frame 1, node 1:1030)
@@ -21,6 +22,8 @@ class MapScreen extends StatefulWidget {
 
 class _MapScreenState extends State<MapScreen> {
   static const List<String> _categories = ['식수', '식량', '의약품', '위험지역', '대피소'];
+
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   // TODO: prompts/04에서 SurvivalRepository와 연결한다. 지금은 피그마 데모 데이터.
   static const List<SurvivalSheetItem> _demoItems = [
@@ -63,7 +66,10 @@ class _MapScreenState extends State<MapScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      key: _scaffoldKey,
       backgroundColor: Colors.white,
+      endDrawer: const ProfileDrawer(),
+      drawerScrimColor: const Color(0x66000000),
       body: SafeArea(
         bottom: false,
         child: Column(
@@ -73,6 +79,7 @@ class _MapScreenState extends State<MapScreen> {
               selectedIndex: _selectedCategory,
               onCategorySelected: (index) =>
                   setState(() => _selectedCategory = index),
+              onMenuTap: () => _scaffoldKey.currentState?.openEndDrawer(),
             ),
             Expanded(child: _buildMapArea()),
           ],

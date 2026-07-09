@@ -10,11 +10,13 @@ class MapHeader extends StatelessWidget {
     required this.categories,
     required this.selectedIndex,
     required this.onCategorySelected,
+    this.onMenuTap,
   });
 
   final List<String> categories;
   final int selectedIndex;
   final ValueChanged<int> onCategorySelected;
+  final VoidCallback? onMenuTap;
 
   static const List<BoxShadow> _headerShadow = [
     BoxShadow(
@@ -87,19 +89,22 @@ class MapHeader extends StatelessWidget {
   }
 
   Widget _buildHamburgerButton() {
-    return Container(
-      width: 62,
-      height: 62,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        shape: BoxShape.circle,
-        boxShadow: _headerShadow,
-      ),
-      child: Center(
-        child: SvgPicture.asset(
-          'assets/icons/icon_hamburger.svg',
-          width: 14,
-          height: 10,
+    return GestureDetector(
+      onTap: onMenuTap,
+      child: Container(
+        width: 62,
+        height: 62,
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          shape: BoxShape.circle,
+          boxShadow: _headerShadow,
+        ),
+        child: Center(
+          child: SvgPicture.asset(
+            'assets/icons/icon_hamburger.svg',
+            width: 14,
+            height: 10,
+          ),
         ),
       ),
     );
