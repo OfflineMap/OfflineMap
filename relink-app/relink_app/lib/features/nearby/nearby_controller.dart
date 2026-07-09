@@ -168,11 +168,14 @@ class NearbyController extends ChangeNotifier {
 
   bool _didResetStaleSession = false;
 
-  /// 이전 실행이 남긴 좀비 연결이 새 연결 요청을 막을 수 있어
-  /// 첫 사용 전에 한 번 정리한다.
+  /// 이전 실행이 남긴 광고/연결이 블루투스 레벨에 살아있으면
+  /// 새 광고 등록이 실패해 연결을 받지 못하는 상태가 된다.
+  /// 첫 사용 전에 한 번 전부 정리한다.
   Future<void> _resetStaleSessionOnce() async {
     if (_didResetStaleSession) return;
     _didResetStaleSession = true;
+    await _repository.stopDiscovery();
+    await _repository.stopAdvertising();
     await _repository.stopAllEndpoints();
   }
 
