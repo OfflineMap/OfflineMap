@@ -26,6 +26,16 @@ class SurvivalRepository {
 
   List<SurvivalInfo> getAll() => _store.getAll();
 
+  List<SurvivalInfo> getActive() {
+    final items = _store
+        .getAll()
+        .where((info) => info.status != SurvivalStatus.falseInfo)
+        .where((info) => info.status != SurvivalStatus.resolved)
+        .toList();
+    items.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return items;
+  }
+
   SurvivalInfo? findById(String id) => _store.findById(id);
 
   Stream<void> watch() => _store.watch();
@@ -61,6 +71,75 @@ class SurvivalRepository {
     return sos;
   }
 
+  /// 지도 등록 화면에서 쓰는 공통 생성 API.
+  Future<SurvivalInfo> createInfo({
+    required SurvivalInfoType type,
+    required String title,
+    required String description,
+    required double x,
+    required double y,
+    required SurvivalStatus status,
+  }) async {
+    final now = nowUtcIso();
+    final info = _buildInfo(
+      id: newId(type.name),
+      type: type,
+      title: title,
+      description: description,
+      x: x,
+      y: y,
+      sourceDeviceId: _deviceId,
+      createdAt: now,
+      updatedAt: now,
+      verifiedAt: now,
+      verificationCount: 1,
+      trustScore: _trust.initialScore(TrustSource.userCreated),
+      status: status,
+    );
+    final trusted = status == SurvivalStatus.depleted
+        ? info.copyWithMeta(trustScore: _trust.recompute(info))
+        : info;
+    await _store.save(trusted);
+    return trusted;
+  }
+
+  /// 제목/설명/카테고리/좌표/상태 수정. id와 createdAt은 유지하고 최신 timestamp를 남긴다.
+  Future<SurvivalInfo?> updateInfo({
+    required String id,
+    required SurvivalInfoType type,
+    required String title,
+    required String description,
+    required double x,
+    required double y,
+    required SurvivalStatus status,
+  }) async {
+    final existing = _store.findById(id);
+    if (existing == null) return null;
+
+    final now = nowUtcIso();
+    final updated = _buildInfo(
+      id: existing.id,
+      type: type,
+      title: title,
+      description: description,
+      x: x,
+      y: y,
+      sourceDeviceId: existing.sourceDeviceId,
+      createdAt: existing.createdAt,
+      updatedAt: now,
+      verifiedAt: now,
+      verificationCount: existing.verificationCount + 1,
+      trustScore: existing.trustScore,
+      status: status,
+    );
+    final trusted = updated.copyWithMeta(trustScore: _trust.recompute(updated));
+    await _store.save(trusted);
+    return trusted;
+  }
+
+  /// 공유 동기화를 위해 hard delete 대신 FALSE_INFO tombstone을 남긴다.
+  Future<SurvivalInfo?> delete(String id) => markFalseInfo(id);
+
   /// WATER/FOOD/MEDICINE 자원 등록
   Future<ResourceInfo> createResource({
     required SurvivalInfoType type,
@@ -70,9 +149,11 @@ class SurvivalRepository {
     required double y,
     String? quantityMemo,
   }) async {
-    assert(type == SurvivalInfoType.water ||
-        type == SurvivalInfoType.food ||
-        type == SurvivalInfoType.medicine);
+    assert(
+      type == SurvivalInfoType.water ||
+          type == SurvivalInfoType.food ||
+          type == SurvivalInfoType.medicine,
+    );
     final now = nowUtcIso();
     final resource = ResourceInfo(
       id: newId(type.name),
@@ -175,6 +256,91 @@ class SurvivalRepository {
     final updated = update(existing);
     await _store.save(updated);
     return updated;
+  }
+
+  SurvivalInfo _buildInfo({
+    required String id,
+    required SurvivalInfoType type,
+    required String title,
+    required String description,
+    required double x,
+    required double y,
+    required String sourceDeviceId,
+    required String createdAt,
+    required String updatedAt,
+    required String verifiedAt,
+    required int verificationCount,
+    required int trustScore,
+    required SurvivalStatus status,
+  }) {
+    final clampedX = _clampCoord(x);
+    final clampedY = _clampCoord(y);
+    return switch (type) {
+      SurvivalInfoType.water ||
+      SurvivalInfoType.food ||
+      SurvivalInfoType.medicine => ResourceInfo(
+        id: id,
+        type: type,
+        title: title,
+        description: description,
+        x: clampedX,
+        y: clampedY,
+        sourceDeviceId: sourceDeviceId,
+        createdAt: createdAt,
+        updatedAt: updatedAt,
+        verifiedAt: verifiedAt,
+        verificationCount: verificationCount,
+        trustScore: trustScore,
+        status: status,
+        resourceType: type.wire,
+      ),
+      SurvivalInfoType.danger => DangerInfo(
+        id: id,
+        title: title,
+        description: description,
+        x: clampedX,
+        y: clampedY,
+        sourceDeviceId: sourceDeviceId,
+        createdAt: createdAt,
+        updatedAt: updatedAt,
+        verifiedAt: verifiedAt,
+        verificationCount: verificationCount,
+        trustScore: trustScore,
+        status: status,
+        dangerLevel: status == SurvivalStatus.depleted ? 'HIGH' : null,
+      ),
+      SurvivalInfoType.shelter => ShelterInfo(
+        id: id,
+        title: title,
+        description: description,
+        x: clampedX,
+        y: clampedY,
+        sourceDeviceId: sourceDeviceId,
+        createdAt: createdAt,
+        updatedAt: updatedAt,
+        verifiedAt: verifiedAt,
+        verificationCount: verificationCount,
+        trustScore: trustScore,
+        status: status,
+      ),
+      SurvivalInfoType.sos => SosRequest(
+        id: id,
+        title: title,
+        description: description,
+        x: clampedX,
+        y: clampedY,
+        sourceDeviceId: sourceDeviceId,
+        createdAt: createdAt,
+        updatedAt: updatedAt,
+        verifiedAt: verifiedAt,
+        verificationCount: verificationCount,
+        trustScore: trustScore,
+        status: status,
+        urgency: Urgency.high,
+        needs: const ['SOS'],
+        vulnerable: false,
+      ),
+    };
   }
 
   double _clampCoord(double value) => min(1.0, max(0.0, value));

@@ -188,11 +188,14 @@ abstract class SurvivalInfo {
     throw FormatException('unknown survival status: ${json['status']}');
   }
 
+  // 상세 설명은 비워둘 수 있는 필드라 빈 문자열을 허용한다.
+  final rawDescription = json['description'];
+
   return (
     id: requireString('id'),
     type: type,
     title: requireString('title'),
-    description: requireString('description'),
+    description: rawDescription is String ? rawDescription : '',
     x: requireDouble('x'),
     y: requireDouble('y'),
     sourceDeviceId: requireString('sourceDeviceId'),

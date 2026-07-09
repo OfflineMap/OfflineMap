@@ -2,20 +2,76 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/time_format.dart';
+import '../../../data/models/survival_info.dart';
+import 'category_map_pin.dart';
 
 /// 바텀시트에 표시할 항목 데이터
 class SurvivalSheetItem {
   const SurvivalSheetItem({
+    this.id = '',
     required this.title,
     required this.statusLabel,
     required this.address,
     this.description = '',
+    this.category = MapPinCategory.water,
+    this.trustScore = 0,
+    this.updatedAt = '',
+    this.x = 0.5,
+    this.y = 0.5,
   });
 
+  factory SurvivalSheetItem.fromInfo(SurvivalInfo info) {
+    return SurvivalSheetItem(
+      id: info.id,
+      title: info.title,
+      statusLabel: _statusLabel(info.status),
+      address: _addressLabel(info.x, info.y),
+      description: info.description,
+      category: _categoryFor(info.type),
+      trustScore: info.trustScore,
+      updatedAt: info.updatedAt,
+      x: info.x,
+      y: info.y,
+    );
+  }
+
+  final String id;
   final String title;
   final String statusLabel;
   final String address;
   final String description;
+  final MapPinCategory category;
+  final int trustScore;
+  final String updatedAt;
+  final double x;
+  final double y;
+
+  static String _statusLabel(SurvivalStatus status) {
+    return switch (status) {
+      SurvivalStatus.available => '좋음',
+      SurvivalStatus.needsCheck => '보통',
+      SurvivalStatus.depleted => '나쁨',
+      SurvivalStatus.falseInfo => '삭제됨',
+      SurvivalStatus.resolved => '해결됨',
+    };
+  }
+
+  static String _addressLabel(double x, double y) {
+    final xPercent = (x * 100).round();
+    final yPercent = (y * 100).round();
+    return '현재 지도 기준 x $xPercent%, y $yPercent%';
+  }
+
+  static MapPinCategory _categoryFor(SurvivalInfoType type) {
+    return switch (type) {
+      SurvivalInfoType.water => MapPinCategory.water,
+      SurvivalInfoType.food => MapPinCategory.food,
+      SurvivalInfoType.medicine => MapPinCategory.medicine,
+      SurvivalInfoType.shelter => MapPinCategory.shelter,
+      SurvivalInfoType.danger || SurvivalInfoType.sos => MapPinCategory.danger,
+    };
+  }
 }
 
 /// 지도 아래 생존 정보 시트 (목록: 피그마 2:1278, 상세: 43:324)
@@ -30,6 +86,7 @@ class SurvivalInfoSheet extends StatelessWidget {
     this.onItemTap,
     this.onCollapse,
     this.onEdit,
+    this.onDelete,
   });
 
   final List<SurvivalSheetItem> items;
@@ -44,6 +101,7 @@ class SurvivalInfoSheet extends StatelessWidget {
 
   /// 상세 뷰의 정보 수정 버튼 동작
   final ValueChanged<SurvivalSheetItem>? onEdit;
+  final ValueChanged<SurvivalSheetItem>? onDelete;
 
   // 스냅 높이 계산용: 핸들 영역 + 타일/간격 + 하단 네비가 덮는 영역
   static const double _topArea = 8 + 3 + 25;
@@ -55,8 +113,7 @@ class SurvivalInfoSheet extends StatelessWidget {
   static const double oneRowHeight = _topArea + _tileHeight + _navZone;
 
   /// 두 행이 보이는 높이 (기본)
-  static const double height =
-      _topArea + _tileHeight * 2 + _tileGap + _navZone;
+  static const double height = _topArea + _tileHeight * 2 + _tileGap + _navZone;
 
   static const double expandedHeight = 480;
 
@@ -83,7 +140,11 @@ class SurvivalInfoSheet extends StatelessWidget {
               _buildHandle(),
               const SizedBox(height: 25),
               Expanded(
-                child: _SurvivalInfoDetail(item: expandedItem!, onEdit: onEdit),
+                child: _SurvivalInfoDetail(
+                  item: expandedItem!,
+                  onEdit: onEdit,
+                  onDelete: onDelete,
+                ),
               ),
             ],
           ),
@@ -116,10 +177,13 @@ class SurvivalInfoSheet extends StatelessWidget {
               children: [
                 Center(child: _buildHandle()),
                 const SizedBox(height: 25),
-                for (var i = 0; i < items.length; i++) ...[
-                  if (i > 0) const SizedBox(height: _tileGap),
-                  _SurvivalInfoTile(item: items[i], onTap: onItemTap),
-                ],
+                if (items.isEmpty)
+                  const _EmptySurvivalInfoList()
+                else
+                  for (var i = 0; i < items.length; i++) ...[
+                    if (i > 0) const SizedBox(height: _tileGap),
+                    _SurvivalInfoTile(item: items[i], onTap: onItemTap),
+                  ],
               ],
             ),
           ),
@@ -150,10 +214,15 @@ class SurvivalInfoSheet extends StatelessWidget {
 
 /// 항목 상세 뷰 (피그마 43:324)
 class _SurvivalInfoDetail extends StatelessWidget {
-  const _SurvivalInfoDetail({required this.item, this.onEdit});
+  const _SurvivalInfoDetail({
+    required this.item,
+    this.onEdit,
+    this.onDelete,
+  });
 
   final SurvivalSheetItem item;
   final ValueChanged<SurvivalSheetItem>? onEdit;
+  final ValueChanged<SurvivalSheetItem>? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -162,7 +231,7 @@ class _SurvivalInfoDetail extends StatelessWidget {
       children: [
         Row(
           children: [
-            const _CategoryIconTile(),
+            _CategoryIconTile(category: item.category),
             const SizedBox(width: 20),
             Expanded(
               child: Column(
@@ -198,6 +267,18 @@ class _SurvivalInfoDetail extends StatelessWidget {
                       color: AppColors.textSecondary,
                     ),
                   ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '신뢰도 ${item.trustScore}% · ${_formatUpdatedAt(item.updatedAt)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w400,
+                      height: 18 / 12,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -226,60 +307,35 @@ class _SurvivalInfoDetail extends StatelessWidget {
         const Spacer(),
         Row(
           children: [
-            GestureDetector(
-              onTap: onEdit == null ? null : () => onEdit!(item),
-              child: Container(
-                width: 110,
-                height: 56,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  border: Border.all(color: AppColors.navCenterActive),
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                child: const Text(
-                  '정보 수정',
-                  style: TextStyle(
-                    fontSize: 16,
-                    height: 24 / 16,
-                    color: AppColors.navCenterActive,
-                  ),
-                ),
+            Expanded(
+              child: _SheetActionButton(
+                label: '수정',
+                onTap: onEdit == null ? null : () => onEdit!(item),
               ),
             ),
-            const SizedBox(width: 12),
-            // TODO: 경로 안내와 연결한다.
+            const SizedBox(width: 8),
             Expanded(
-              child: Container(
-                height: 56,
-                decoration: BoxDecoration(
-                  color: AppColors.navCenterActive,
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    SvgPicture.asset(
-                      'assets/icons/icon_navigate.svg',
-                      width: 14.67,
-                      height: 17.42,
-                    ),
-                    const SizedBox(width: 8),
-                    const Text(
-                      '경로 안내 시작',
-                      style: TextStyle(
-                        fontSize: 16,
-                        height: 24 / 16,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ],
-                ),
+              child: _SheetActionButton(
+                label: '삭제',
+                onTap: onDelete == null ? null : () => onDelete!(item),
+                destructive: true,
+                outlined: true,
               ),
             ),
           ],
         ),
       ],
     );
+  }
+
+  String _formatUpdatedAt(String value) {
+    final parsed = parseUtc(value)?.toLocal();
+    if (parsed == null) return '업데이트 시간 없음';
+    final month = parsed.month.toString().padLeft(2, '0');
+    final day = parsed.day.toString().padLeft(2, '0');
+    final hour = parsed.hour.toString().padLeft(2, '0');
+    final minute = parsed.minute.toString().padLeft(2, '0');
+    return '$month/$day $hour:$minute 업데이트';
   }
 }
 
@@ -298,7 +354,7 @@ class _SurvivalInfoTile extends StatelessWidget {
         padding: const EdgeInsets.all(10),
         child: Row(
           children: [
-            const _CategoryIconTile(),
+            _CategoryIconTile(category: item.category),
             const SizedBox(width: 20),
             Expanded(
               child: Column(
@@ -346,7 +402,9 @@ class _SurvivalInfoTile extends StatelessWidget {
 }
 
 class _CategoryIconTile extends StatelessWidget {
-  const _CategoryIconTile();
+  const _CategoryIconTile({required this.category});
+
+  final MapPinCategory category;
 
   @override
   Widget build(BuildContext context) {
@@ -359,9 +417,71 @@ class _CategoryIconTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
       ),
       child: SvgPicture.asset(
-        'assets/icons/icon_water.svg',
-        width: 20,
-        height: 25,
+        category.icon,
+        width: category.iconWidth * 0.72,
+        height: category.iconHeight * 0.72,
+        colorFilter: const ColorFilter.mode(Colors.white, BlendMode.srcIn),
+      ),
+    );
+  }
+}
+
+class _SheetActionButton extends StatelessWidget {
+  const _SheetActionButton({
+    required this.label,
+    this.onTap,
+    this.outlined = false,
+    this.destructive = false,
+  });
+
+  final String label;
+  final VoidCallback? onTap;
+  final bool outlined;
+  final bool destructive;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = destructive
+        ? const Color(0xFFE83D3D)
+        : AppColors.navCenterActive;
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        height: 52,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: outlined ? Colors.white : color,
+          border: Border.all(color: color),
+          borderRadius: BorderRadius.circular(22),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 15,
+            height: 22 / 15,
+            color: outlined ? color : Colors.white,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptySurvivalInfoList extends StatelessWidget {
+  const _EmptySurvivalInfoList();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 120,
+      alignment: Alignment.center,
+      child: const Text(
+        '아직 등록된 생존 정보가 없습니다',
+        style: TextStyle(
+          fontSize: 15,
+          height: 1.5,
+          color: AppColors.textSecondary,
+        ),
       ),
     );
   }

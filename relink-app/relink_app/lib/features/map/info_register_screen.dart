@@ -1,19 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:geolocator/geolocator.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/back_title_header.dart';
+import '../../data/models/survival_info.dart';
+import '../../data/repositories/survival_repository.dart';
+import 'geo_xy.dart';
 import 'widgets/category_map_pin.dart';
-import 'widgets/survival_info_sheet.dart';
 
 /// 정보 등록 화면 (피그마 Frame 34, node 21:284)
 /// 지도 + 버튼에서 진입해 카테고리/제목/설명/상태를 입력한다.
-/// [editItem]을 주면 수정 모드로 동작해 기존 값을 채우고,
-/// 완료 시 수정된 [SurvivalSheetItem]을 pop 결과로 돌려준다.
+/// [editInfo]를 주면 수정 모드로 동작해 기존 값을 채우고,
+/// 완료 시 저장된 [SurvivalInfo]를 pop 결과로 돌려준다.
 class InfoRegisterScreen extends StatefulWidget {
-  const InfoRegisterScreen({super.key, this.editItem});
+  const InfoRegisterScreen({
+    super.key,
+    required this.repository,
+    this.editInfo,
+  });
 
-  final SurvivalSheetItem? editItem;
+  final SurvivalRepository repository;
+  final SurvivalInfo? editInfo;
 
   @override
   State<InfoRegisterScreen> createState() => _InfoRegisterScreenState();
@@ -21,8 +29,19 @@ class InfoRegisterScreen extends StatefulWidget {
 
 class _InfoRegisterScreenState extends State<InfoRegisterScreen> {
   // 지도 핀 컴포넌트(MapPinCategory)와 같은 카테고리를 쓴다.
-  static const List<MapPinCategory> _categories = MapPinCategory.values;
+  static const List<MapPinCategory> _categories = [
+    MapPinCategory.water,
+    MapPinCategory.food,
+    MapPinCategory.medicine,
+    MapPinCategory.danger,
+    MapPinCategory.shelter,
+  ];
   static const List<String> _statusLabels = ['좋음', '보통', '나쁨'];
+  static const List<SurvivalStatus> _statuses = [
+    SurvivalStatus.available,
+    SurvivalStatus.needsCheck,
+    SurvivalStatus.depleted,
+  ];
 
   static const Color _border = Color(0xFFE5E5E5);
   static const Color _hintColor = Color(0x804C4546);
@@ -33,16 +52,19 @@ class _InfoRegisterScreenState extends State<InfoRegisterScreen> {
   int _selectedCategory = 0;
   int _selectedStatus = 0;
 
-  bool get _isEdit => widget.editItem != null;
+  bool _submitting = false;
+
+  bool get _isEdit => widget.editInfo != null;
 
   @override
   void initState() {
     super.initState();
-    final item = widget.editItem;
-    if (item != null) {
-      _titleController.text = item.title;
-      _descriptionController.text = item.description;
-      final statusIndex = _statusLabels.indexOf(item.statusLabel);
+    final info = widget.editInfo;
+    if (info != null) {
+      _titleController.text = info.title;
+      _descriptionController.text = info.description;
+      _selectedCategory = _categoryIndexFor(info.type);
+      final statusIndex = _statuses.indexOf(info.status);
       if (statusIndex != -1) _selectedStatus = statusIndex;
     }
   }
@@ -54,24 +76,74 @@ class _InfoRegisterScreenState extends State<InfoRegisterScreen> {
     super.dispose();
   }
 
-  // TODO: SurvivalRepository와 연결해 실제 저장한다. 지금은 화면만 동작.
-  void _submit() {
-    if (_isEdit) {
-      final title = _titleController.text.trim();
-      final updated = SurvivalSheetItem(
-        title: title.isEmpty ? widget.editItem!.title : title,
-        statusLabel: _statusLabels[_selectedStatus],
-        address: widget.editItem!.address,
-        description: _descriptionController.text.trim(),
-      );
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('정보가 수정되었습니다')));
-      Navigator.of(context).pop(updated);
+  /// 현재 GPS 위치를 정규화 좌표로 바꾼다. 위치를 얻지 못하면 지도 중앙을 쓴다.
+  Future<(double, double)> _currentXY() async {
+    try {
+      final position = await Geolocator.getLastKnownPosition() ??
+          await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.high,
+              timeLimit: Duration(seconds: 5),
+            ),
+          );
+      final xy = xyFromLatLng(position.latitude, position.longitude);
+      return (xy.x, xy.y);
+    } on Object {
+      return (0.5, 0.5);
+    }
+  }
+
+  Future<void> _submit() async {
+    final title = _titleController.text.trim();
+    final description = _descriptionController.text.trim();
+    if (title.isEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('정보 제목을 입력해주세요')));
       return;
     }
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('정보가 등록되었습니다')));
-    Navigator.of(context).pop();
+    if (_submitting) return;
+    setState(() => _submitting = true);
+
+    final type = _typeFor(_categories[_selectedCategory]);
+    final status = _statuses[_selectedStatus];
+    final existing = widget.editInfo;
+    // 새 정보는 현재 GPS 위치에 핀이 고정되도록 좌표를 저장한다.
+    final (x, y) = existing != null
+        ? (existing.x, existing.y)
+        : await _currentXY();
+
+    final saved = existing == null
+        ? await widget.repository.createInfo(
+            type: type,
+            title: title,
+            description: description,
+            x: x,
+            y: y,
+            status: status,
+          )
+        : await widget.repository.updateInfo(
+            id: existing.id,
+            type: type,
+            title: title,
+            description: description,
+            x: x,
+            y: y,
+            status: status,
+          );
+
+    if (!mounted) return;
+    setState(() => _submitting = false);
+    if (saved == null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('저장할 정보를 찾지 못했습니다')));
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(_isEdit ? '정보가 수정되었습니다' : '정보가 등록되었습니다')),
+    );
+    Navigator.of(context).pop(saved);
   }
 
   @override
@@ -299,7 +371,7 @@ class _InfoRegisterScreenState extends State<InfoRegisterScreen> {
   }
 
   Widget _buildMapPreviewCard() {
-    // TODO: 등록 위치 선택과 연동한다. 지금은 데모 지도와 고정 주소.
+    // TODO: 다음 단계에서 지도 탭/현재 GPS 좌표 선택과 연동한다.
     return Container(
       height: 224,
       clipBehavior: Clip.antiAlias,
@@ -357,7 +429,7 @@ class _InfoRegisterScreenState extends State<InfoRegisterScreen> {
                   ),
                   const SizedBox(width: 8),
                   const Text(
-                    '서울특별시 중구 세종대로 110',
+                    '현재 지도 중심 근처',
                     style: TextStyle(
                       fontSize: 12,
                       height: 18 / 12,
@@ -375,7 +447,7 @@ class _InfoRegisterScreenState extends State<InfoRegisterScreen> {
 
   Widget _buildSubmitButton() {
     return GestureDetector(
-      onTap: _submit,
+      onTap: _submitting ? null : _submit,
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(vertical: 16),
@@ -385,7 +457,7 @@ class _InfoRegisterScreenState extends State<InfoRegisterScreen> {
         ),
         alignment: Alignment.center,
         child: Text(
-          _isEdit ? '수정' : '등록',
+          _submitting ? '저장 중...' : (_isEdit ? '수정' : '등록'),
           style: const TextStyle(
             fontSize: 17,
             fontWeight: FontWeight.w500,
@@ -395,5 +467,26 @@ class _InfoRegisterScreenState extends State<InfoRegisterScreen> {
         ),
       ),
     );
+  }
+
+  int _categoryIndexFor(SurvivalInfoType type) {
+    final category = switch (type) {
+      SurvivalInfoType.water => MapPinCategory.water,
+      SurvivalInfoType.food => MapPinCategory.food,
+      SurvivalInfoType.medicine => MapPinCategory.medicine,
+      SurvivalInfoType.shelter => MapPinCategory.shelter,
+      SurvivalInfoType.danger || SurvivalInfoType.sos => MapPinCategory.danger,
+    };
+    return _categories.indexOf(category);
+  }
+
+  SurvivalInfoType _typeFor(MapPinCategory category) {
+    return switch (category) {
+      MapPinCategory.water => SurvivalInfoType.water,
+      MapPinCategory.food => SurvivalInfoType.food,
+      MapPinCategory.medicine => SurvivalInfoType.medicine,
+      MapPinCategory.shelter => SurvivalInfoType.shelter,
+      MapPinCategory.danger => SurvivalInfoType.danger,
+    };
   }
 }
