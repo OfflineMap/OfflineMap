@@ -22,12 +22,32 @@ class AiRuleService {
   const AiRuleService();
 
   static const Map<String, List<String>> _keywordTable = {
-    'WATER': ['물', '식수', '목마름', '탈수'],
-    'FOOD': ['밥', '식량', '음식', '배고픔'],
-    'MEDICINE': ['약', '응급', '상처', '다침', '다쳤', '피', '골절'],
-    'DANGER': ['불', '연기', '붕괴', '위험', '무너짐', '무너졌'],
-    'SHELTER': ['대피', '안전', '쉴 곳'],
-    'SOS': ['고립', '갇힘', '갇혔', '구조'],
+    'WATER': ['물', '식수', '마실 물', '목마름', '갈증', '탈수', '정수'],
+    'FOOD': ['밥', '식량', '음식', '배고픔', '배급', '굶', '통조림'],
+    'MEDICINE': [
+      '약',
+      '약국',
+      '의료',
+      '병원',
+      '응급',
+      '상처',
+      '다침',
+      '다쳤',
+      '피',
+      '출혈',
+      '골절',
+      '화상',
+      '감염',
+    ],
+    'POWER': ['정전', '전기', '전력', '배터리', '충전', '랜턴', '불빛'],
+    'FIRE': ['화재', '불', '연기', '가스', '폭발'],
+    'FLOOD': ['침수', '홍수', '폭우', '태풍', '하천', '물이 차', '산사태'],
+    'EARTHQUAKE': ['지진', '여진', '흔들', '붕괴', '무너짐', '무너졌'],
+    'SANITATION': ['위생', '화장실', '오염', '설사', '손 씻', '소독'],
+    'COMMUNICATION': ['통신', '연락', '전화', '인터넷', '신호'],
+    'DANGER': ['위험', '붕괴', '무너짐', '무너졌', '갇힘'],
+    'SHELTER': ['대피', '대피소', '피난', '안전', '쉴 곳', '임시거처'],
+    'SOS': ['고립', '갇힘', '갇혔', '구조', '실종', '연락두절'],
   };
 
   static const List<String> _vulnerableKeywords = [
@@ -61,9 +81,14 @@ class AiRuleService {
     final injured = needs.contains('MEDICINE');
     final waterShortage = needs.contains('WATER');
     final isolated = needs.contains('SOS');
+    final immediateDanger = needs.any(
+      {'FIRE', 'FLOOD', 'EARTHQUAKE', 'DANGER'}.contains,
+    );
 
-    if (injured && waterShortage && vulnerable) return Urgency.critical;
-    if (injured || isolated) return Urgency.high;
+    if ((injured && waterShortage && vulnerable) || (isolated && injured)) {
+      return Urgency.critical;
+    }
+    if (injured || isolated || immediateDanger) return Urgency.high;
     if (waterShortage || needs.contains('FOOD')) return Urgency.medium;
     return Urgency.low;
   }

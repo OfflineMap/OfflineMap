@@ -16,6 +16,21 @@ void main() {
       expect(result.needs, containsAll(['WATER', 'MEDICINE']));
     });
 
+    test('정전과 배터리 키워드는 POWER로 분류한다', () {
+      final result = service.analyze('정전이라 전기가 없고 휴대폰 배터리도 부족해요');
+      expect(result.needs, contains('POWER'));
+    });
+
+    test('침수와 폭우 키워드는 FLOOD로 분류한다', () {
+      final result = service.analyze('폭우 때문에 지하가 침수되고 있어요');
+      expect(result.needs, contains('FLOOD'));
+    });
+
+    test('대피소와 피난 키워드는 SHELTER로 분류한다', () {
+      final result = service.analyze('가까운 대피소나 피난 장소가 필요합니다');
+      expect(result.needs, contains('SHELTER'));
+    });
+
     test('키워드가 없으면 needs가 비어 있다', () {
       final result = service.analyze('안녕하세요');
       expect(result.needs, isEmpty);
