@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:nearby_connections/nearby_connections.dart';
 
 import '../data/models/nearby_survival_item.dart';
 
 const relinkNearbyServiceId = 'org.relink.app.nearby';
+const _nearbyRadioRetryDelay = Duration(milliseconds: 600);
+const _nearbyRadioErrorCooldown = Duration(seconds: 2);
 
 class NearbyEndpoint {
   const NearbyEndpoint({
@@ -491,14 +493,80 @@ class NearbyService {
 
   final Nearby _nearby;
   final _events = StreamController<NearbyEvent>.broadcast();
+  Future<bool>? _advertisingStartInFlight;
+  Future<bool>? _discoveryStartInFlight;
+  Object? _lastAdvertisingError;
+  Object? _lastDiscoveryError;
+  DateTime? _lastAdvertisingRadioErrorAt;
+  DateTime? _lastDiscoveryRadioErrorAt;
+  bool _advertisingActive = false;
+  bool _discoveryActive = false;
 
   Stream<NearbyEvent> get events => _events.stream;
 
   Future<bool> startAdvertising({
     required String deviceName,
     Strategy strategy = Strategy.P2P_CLUSTER,
+  }) {
+    if (_advertisingActive) {
+      _log('advertising already started');
+      return Future.value(true);
+    }
+
+    final inFlight = _advertisingStartInFlight;
+    if (inFlight != null) {
+      _log('advertising start already in progress');
+      return inFlight;
+    }
+
+    final future = _startAdvertisingWithRecovery(
+      deviceName: deviceName,
+      strategy: strategy,
+    );
+    _advertisingStartInFlight = future;
+    return future.whenComplete(() {
+      _advertisingStartInFlight = null;
+    });
+  }
+
+  Future<bool> _startAdvertisingWithRecovery({
+    required String deviceName,
+    required Strategy strategy,
+  }) async {
+    if (_isRadioCoolingDown(_lastAdvertisingRadioErrorAt)) {
+      _log('advertising radio error cooldown');
+      return false;
+    }
+
+    final started = await _startAdvertisingOnce(
+      deviceName: deviceName,
+      strategy: strategy,
+    );
+    if (started || !_lastAdvertisingErrorWas('STATUS_RADIO_ERROR')) {
+      return started;
+    }
+
+    _lastAdvertisingRadioErrorAt = DateTime.now();
+    _log('advertising radio error; resetting Nearby and retrying');
+    await _safeStopAdvertising();
+    await Future<void>.delayed(_nearbyRadioRetryDelay);
+
+    final retried = await _startAdvertisingOnce(
+      deviceName: deviceName,
+      strategy: strategy,
+    );
+    if (!retried && _lastAdvertisingErrorWas('STATUS_RADIO_ERROR')) {
+      _lastAdvertisingRadioErrorAt = DateTime.now();
+    }
+    return retried;
+  }
+
+  Future<bool> _startAdvertisingOnce({
+    required String deviceName,
+    required Strategy strategy,
   }) async {
     try {
+      _lastAdvertisingError = null;
       final started = await _nearby.startAdvertising(
         deviceName,
         strategy,
@@ -507,9 +575,18 @@ class NearbyService {
         onConnectionResult: _handleConnectionResult,
         onDisconnected: _handleDisconnected,
       );
+      _advertisingActive = started;
       _log(started ? 'advertising started' : 'advertising did not start');
       return started;
     } on Object catch (error) {
+      if (_nearbyErrorContains(error, 'STATUS_ALREADY_ADVERTISING')) {
+        _lastAdvertisingError = null;
+        _advertisingActive = true;
+        _log('advertising already started');
+        return true;
+      }
+      _lastAdvertisingError = error;
+      _advertisingActive = false;
       _log('advertising failed: $error');
       return false;
     }
@@ -518,8 +595,66 @@ class NearbyService {
   Future<bool> startDiscovery({
     required String deviceName,
     Strategy strategy = Strategy.P2P_CLUSTER,
+  }) {
+    if (_discoveryActive) {
+      _log('discovery already started');
+      return Future.value(true);
+    }
+
+    final inFlight = _discoveryStartInFlight;
+    if (inFlight != null) {
+      _log('discovery start already in progress');
+      return inFlight;
+    }
+
+    final future = _startDiscoveryWithRecovery(
+      deviceName: deviceName,
+      strategy: strategy,
+    );
+    _discoveryStartInFlight = future;
+    return future.whenComplete(() {
+      _discoveryStartInFlight = null;
+    });
+  }
+
+  Future<bool> _startDiscoveryWithRecovery({
+    required String deviceName,
+    required Strategy strategy,
+  }) async {
+    if (_isRadioCoolingDown(_lastDiscoveryRadioErrorAt)) {
+      _log('discovery radio error cooldown');
+      return false;
+    }
+
+    final started = await _startDiscoveryOnce(
+      deviceName: deviceName,
+      strategy: strategy,
+    );
+    if (started || !_lastDiscoveryErrorWas('STATUS_RADIO_ERROR')) {
+      return started;
+    }
+
+    _lastDiscoveryRadioErrorAt = DateTime.now();
+    _log('discovery radio error; resetting Nearby and retrying');
+    await _safeStopDiscovery();
+    await Future<void>.delayed(_nearbyRadioRetryDelay);
+
+    final retried = await _startDiscoveryOnce(
+      deviceName: deviceName,
+      strategy: strategy,
+    );
+    if (!retried && _lastDiscoveryErrorWas('STATUS_RADIO_ERROR')) {
+      _lastDiscoveryRadioErrorAt = DateTime.now();
+    }
+    return retried;
+  }
+
+  Future<bool> _startDiscoveryOnce({
+    required String deviceName,
+    required Strategy strategy,
   }) async {
     try {
+      _lastDiscoveryError = null;
       final started = await _nearby.startDiscovery(
         deviceName,
         strategy,
@@ -545,26 +680,39 @@ class NearbyService {
           );
         },
       );
+      _discoveryActive = started;
       _log(started ? 'discovery started' : 'discovery did not start');
       return started;
     } on Object catch (error) {
+      if (_nearbyErrorContains(error, 'STATUS_ALREADY_DISCOVERING')) {
+        _lastDiscoveryError = null;
+        _discoveryActive = true;
+        _log('discovery already started');
+        return true;
+      }
+      _lastDiscoveryError = error;
+      _discoveryActive = false;
       _log('discovery failed: $error');
       return false;
     }
   }
 
   Future<void> stopAdvertising() async {
-    await _nearby.stopAdvertising();
+    await _safeStopAdvertising();
+    _advertisingActive = false;
     _log('advertising stopped');
   }
 
   Future<void> stopDiscovery() async {
-    await _nearby.stopDiscovery();
+    await _safeStopDiscovery();
+    _discoveryActive = false;
     _log('discovery stopped');
   }
 
   Future<void> stopAllEndpoints() async {
     await _nearby.stopAllEndpoints();
+    _advertisingActive = false;
+    _discoveryActive = false;
     _log('all endpoints stopped');
   }
 
@@ -734,7 +882,59 @@ class NearbyService {
     _log('disconnected: $endpointId');
   }
 
+  Future<void> _safeStopAdvertising() async {
+    try {
+      await _nearby.stopAdvertising();
+    } on Object catch (error) {
+      _log('advertising stop ignored: $error');
+    }
+  }
+
+  Future<void> _safeStopDiscovery() async {
+    try {
+      await _nearby.stopDiscovery();
+    } on Object catch (error) {
+      _log('discovery stop ignored: $error');
+    }
+  }
+
+  bool _lastAdvertisingErrorWas(String statusName) {
+    final error = _lastAdvertisingError;
+    _lastAdvertisingError = null;
+    return error != null && _nearbyErrorContains(error, statusName);
+  }
+
+  bool _lastDiscoveryErrorWas(String statusName) {
+    final error = _lastDiscoveryError;
+    _lastDiscoveryError = null;
+    return error != null && _nearbyErrorContains(error, statusName);
+  }
+
   void _log(String message) {
     _events.add(NearbyEvent(type: NearbyEventType.log, message: message));
   }
+}
+
+bool _nearbyErrorContains(Object error, String statusName) {
+  if (error is! PlatformException) {
+    return false;
+  }
+
+  final details = [
+    error.code,
+    error.message,
+    error.details,
+    error.toString(),
+  ].whereType<Object>().join(' ');
+
+  return details.contains(statusName);
+}
+
+bool _isRadioCoolingDown(DateTime? lastRadioErrorAt) {
+  if (lastRadioErrorAt == null) {
+    return false;
+  }
+
+  return DateTime.now().difference(lastRadioErrorAt) <
+      _nearbyRadioErrorCooldown;
 }
