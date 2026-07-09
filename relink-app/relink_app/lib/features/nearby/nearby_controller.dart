@@ -149,6 +149,7 @@ class NearbyController extends ChangeNotifier {
       permissionSnapshot = await _repository.checkPermissions();
       _addLog(permissionSummary);
       if (permissionSnapshot?.canUseNearby ?? false) {
+        await _resetStaleSessionOnce();
         await _startPassiveAdvertising();
       }
     });
@@ -159,9 +160,20 @@ class NearbyController extends ChangeNotifier {
       permissionSnapshot = await _repository.requestPermissions();
       _addLog(permissionSummary);
       if (permissionSnapshot?.canUseNearby ?? false) {
+        await _resetStaleSessionOnce();
         await _startPassiveAdvertising();
       }
     });
+  }
+
+  bool _didResetStaleSession = false;
+
+  /// 이전 실행이 남긴 좀비 연결이 새 연결 요청을 막을 수 있어
+  /// 첫 사용 전에 한 번 정리한다.
+  Future<void> _resetStaleSessionOnce() async {
+    if (_didResetStaleSession) return;
+    _didResetStaleSession = true;
+    await _repository.stopAllEndpoints();
   }
 
   Future<void> openSettings() async {
