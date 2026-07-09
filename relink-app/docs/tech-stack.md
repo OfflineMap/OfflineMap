@@ -19,7 +19,7 @@
 | 위치 | geolocator 후보 | GPS 위치 선택이 필요할 때 사용 |
 | 권한 | permission_handler 후보 | Android 런타임 권한 요청 통합 |
 | QR fallback | qr_flutter, mobile_scanner 후보 | Nearby 실패 대비 payload fallback |
-| 지도 | Image.asset + Stack overlay | 온라인 지도 API 금지 조건 준수 |
+| 지도 | flutter_map + bundled asset tiles | 온라인 지도 API 금지 조건을 지키면서 raster tile 화면을 검증 |
 | AI | Dart 룰 기반 엔진 | 런타임 AI API 없이 키워드 분류 수행 |
 
 ## 의존성 후보
@@ -35,9 +35,17 @@ dependencies:
   flutter_riverpod: ^2.5.0
   qr_flutter: ^4.1.0
   mobile_scanner: ^5.2.0
+  flutter_map: ^8.3.1
+  latlong2: ^0.9.1
 ```
 
 버전은 Flutter SDK 설치 후 `flutter pub outdated`와 Android Gradle Plugin 호환성을 확인해 조정한다.
+
+## 오프라인 타일 패키지 결정
+
+MVP의 첫 지도 화면은 `flutter_map`의 `AssetTileProvider`를 사용한다. 타일은 앱 asset에 `assets/tiles/{z}/{x}/{y}.png` 구조로 포함한다. 이 방식은 네트워크, 온라인 지도 API, API key 없이 타일 렌더링을 검증할 수 있다.
+
+`flutter_map_tile_caching`은 region download와 고급 캐싱에는 유용하지만 GPL-3.0 라이선스이고, 첫 MVP 데모에서 필요한 "bundled offline tiles"보다 범위가 크다. 실제 오프라인 다운로드 기능이 필요해질 때 별도 라이선스 검토 후 도입한다.
 
 ## Android 권한 후보
 
