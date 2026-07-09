@@ -36,6 +36,7 @@ class _NearbyScreenState extends ConsumerState<NearbyScreen> {
 
   NearbySyncMode _syncMode = NearbySyncMode.bluetooth;
   _NearbyPhase _phase = _NearbyPhase.idle;
+  NearbyExchangeStatus? _lastStatus;
 
   Future<void> _startSearching() async {
     final controller = ref.read(nearbyControllerProvider);
@@ -66,6 +67,7 @@ class _NearbyScreenState extends ConsumerState<NearbyScreen> {
   }
 
   /// 컨트롤러 상태 변화에 따라 화면 단계를 전환한다.
+  /// 잔존 상태에 반응하지 않도록 "상태가 바뀌는 순간"만 처리한다.
   void _syncPhaseWithController(NearbyController controller) {
     if (_phase == _NearbyPhase.searching && controller.endpoints.isNotEmpty) {
       if (controller.selectedEndpointId == null) {
@@ -74,14 +76,19 @@ class _NearbyScreenState extends ConsumerState<NearbyScreen> {
       setState(() => _phase = _NearbyPhase.found);
       return;
     }
+
+    final status = controller.exchangeStatus;
+    if (status == _lastStatus) return;
+    _lastStatus = status;
+
     // 탐색 시작이 실패하면 로딩 화면에 갇히지 않게 대기 화면으로 돌린다.
     if (_phase == _NearbyPhase.searching &&
-        controller.exchangeStatus == NearbyExchangeStatus.failed) {
+        status == NearbyExchangeStatus.failed) {
       setState(() => _phase = _NearbyPhase.idle);
       return;
     }
     if (_phase != _NearbyPhase.idle &&
-        controller.exchangeStatus == NearbyExchangeStatus.synced) {
+        status == NearbyExchangeStatus.synced) {
       setState(() => _phase = _NearbyPhase.idle);
     }
   }
