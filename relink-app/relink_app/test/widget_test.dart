@@ -71,7 +71,7 @@ void main() {
     expect(find.text('대구 식수대'), findsOneWidget);
     expect(find.textContaining('신뢰도 64%'), findsOneWidget);
     expect(find.text('수정'), findsOneWidget);
-    expect(find.text('재확인'), findsOneWidget);
+    expect(find.text('재확인'), findsNothing);
     expect(find.text('삭제'), findsOneWidget);
   });
 }

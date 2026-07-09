@@ -86,7 +86,6 @@ class SurvivalInfoSheet extends StatelessWidget {
     this.onItemTap,
     this.onCollapse,
     this.onEdit,
-    this.onReconfirm,
     this.onDelete,
   });
 
@@ -102,7 +101,6 @@ class SurvivalInfoSheet extends StatelessWidget {
 
   /// 상세 뷰의 정보 수정 버튼 동작
   final ValueChanged<SurvivalSheetItem>? onEdit;
-  final ValueChanged<SurvivalSheetItem>? onReconfirm;
   final ValueChanged<SurvivalSheetItem>? onDelete;
 
   // 스냅 높이 계산용: 핸들 영역 + 타일/간격 + 하단 네비가 덮는 영역
@@ -145,7 +143,6 @@ class SurvivalInfoSheet extends StatelessWidget {
                 child: _SurvivalInfoDetail(
                   item: expandedItem!,
                   onEdit: onEdit,
-                  onReconfirm: onReconfirm,
                   onDelete: onDelete,
                 ),
               ),
@@ -220,13 +217,11 @@ class _SurvivalInfoDetail extends StatelessWidget {
   const _SurvivalInfoDetail({
     required this.item,
     this.onEdit,
-    this.onReconfirm,
     this.onDelete,
   });
 
   final SurvivalSheetItem item;
   final ValueChanged<SurvivalSheetItem>? onEdit;
-  final ValueChanged<SurvivalSheetItem>? onReconfirm;
   final ValueChanged<SurvivalSheetItem>? onDelete;
 
   @override
@@ -316,14 +311,6 @@ class _SurvivalInfoDetail extends StatelessWidget {
               child: _SheetActionButton(
                 label: '수정',
                 onTap: onEdit == null ? null : () => onEdit!(item),
-                outlined: true,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _SheetActionButton(
-                label: '재확인',
-                onTap: onReconfirm == null ? null : () => onReconfirm!(item),
               ),
             ),
             const SizedBox(width: 8),

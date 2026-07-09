@@ -197,7 +197,6 @@ class _MapScreenState extends State<MapScreen> {
               onItemTap: _expandItem,
               onCollapse: () => setState(() => _expandedInfo = null),
               onEdit: _editItem,
-              onReconfirm: _reconfirmItem,
               onDelete: _deleteItem,
             ),
           ),
@@ -315,18 +314,6 @@ class _MapScreenState extends State<MapScreen> {
     final info = repository?.findById(item.id);
     if (info == null) return;
     setState(() => _expandedInfo = info);
-  }
-
-  Future<void> _reconfirmItem(SurvivalSheetItem item) async {
-    final updated = await _repository?.reconfirm(item.id);
-    if (updated == null || !mounted) return;
-    setState(() {
-      _reloadInfos();
-      _expandedInfo = updated;
-    });
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('정보를 재확인했습니다')));
   }
 
   Future<void> _deleteItem(SurvivalSheetItem item) async {
