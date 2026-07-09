@@ -203,6 +203,9 @@ class NearbyController extends ChangeNotifier {
     }
 
     await _run(() async {
+      // 직전 교환이 남긴 synced/failed 상태가 새 QR 흐름에 새어들지 않게 한다.
+      exchangeStatus = NearbyExchangeStatus.idle;
+
       var advertisingStarted = await _startPassiveAdvertising();
       if (!advertisingStarted) {
         // 라디오가 꼬여 광고 등록이 실패할 수 있어 한 번 재시도한다.

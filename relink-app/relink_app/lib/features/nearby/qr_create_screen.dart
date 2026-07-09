@@ -23,10 +23,14 @@ class _QrCreateScreenState extends ConsumerState<QrCreateScreen> {
 
   int _remainingSeconds = _validSeconds;
   Timer? _countdownTimer;
+  late NearbyExchangeStatus _lastStatus;
 
   @override
   void initState() {
     super.initState();
+    // 직전 교환이 남긴 synced 상태에 반응해 화면이 바로 닫히지 않도록
+    // 진입 시점 상태를 기억해 두고 "변화"만 감지한다.
+    _lastStatus = ref.read(nearbyControllerProvider).exchangeStatus;
     _createFirstInvite();
   }
 
@@ -73,9 +77,13 @@ class _QrCreateScreenState extends ConsumerState<QrCreateScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // 상대가 스캔해 동기화가 끝나면 QR 생성/스캔 버튼 화면으로 돌아간다.
+    // 상대가 스캔해 동기화가 "완료되는 순간"에만 QR 생성/스캔 버튼 화면으로
+    // 돌아간다. (잔존 synced 상태에 반응하면 진입하자마자 닫혀버린다)
     ref.listen(nearbyControllerProvider, (_, controller) {
-      if (controller.exchangeStatus == NearbyExchangeStatus.synced && mounted) {
+      final status = controller.exchangeStatus;
+      if (status == _lastStatus) return;
+      _lastStatus = status;
+      if (status == NearbyExchangeStatus.synced && mounted) {
         Navigator.of(context).maybePop();
       }
     });
