@@ -12,7 +12,9 @@ enum MapPinCategory {
   shelter('대피소', Color(0xFF222222), Color(0xFF222222),
       'assets/icons/icon_pin_shelter.svg', 30, 24),
   food('식량', Color(0xFF67463F), Color(0xFF67463F),
-      'assets/icons/icon_pin_food.svg', 30, 30);
+      'assets/icons/icon_pin_food.svg', 30, 30),
+  sos('SOS', Color(0xFFFF0E0E), Color(0xFFFF383C),
+      'assets/icons/icon_pin_sos.svg', 30, 14.2);
 
   const MapPinCategory(
     this.label,

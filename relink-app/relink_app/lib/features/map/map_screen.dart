@@ -16,7 +16,7 @@ import '../../data/repositories/survival_repository.dart';
 import '../../services/trust_score_service.dart';
 import '../assistant/assistant_screen.dart';
 import '../nearby/nearby_screen.dart';
-import 'geo_xy.dart';
+import '../../core/utils/geo_xy.dart';
 import 'info_register_screen.dart';
 import 'offline_tile_demo_page.dart';
 import 'widgets/category_map_pin.dart';
@@ -37,13 +37,21 @@ class MapScreen extends StatefulWidget {
 }
 
 class _MapScreenState extends State<MapScreen> {
-  static const List<String> _categories = ['식수', '식량', '의약품', '위험지역', '대피소'];
+  static const List<String> _categories = [
+    '식수',
+    '식량',
+    '의약품',
+    '위험지역',
+    '대피소',
+    'SOS',
+  ];
   static const List<SurvivalInfoType> _categoryTypes = [
     SurvivalInfoType.water,
     SurvivalInfoType.food,
     SurvivalInfoType.medicine,
     SurvivalInfoType.danger,
     SurvivalInfoType.shelter,
+    SurvivalInfoType.sos,
   ];
 
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
@@ -54,16 +62,17 @@ class _MapScreenState extends State<MapScreen> {
   StreamSubscription<void>? _watchSubscription;
   List<SurvivalInfo> _infos = const [];
   int _selectedCategory = 0;
+  String _searchQuery = '';
   SurvivalInfo? _expandedInfo;
 
   List<SurvivalInfo> get _filteredInfos {
     final selectedType = _categoryTypes[_selectedCategory];
+    final query = _searchQuery.trim().toLowerCase();
     return _infos.where((info) {
-      if (selectedType == SurvivalInfoType.danger) {
-        return info.type == SurvivalInfoType.danger ||
-            info.type == SurvivalInfoType.sos;
-      }
-      return info.type == selectedType;
+      if (info.type != selectedType) return false;
+      if (query.isEmpty) return true;
+      return info.title.toLowerCase().contains(query) ||
+          info.description.toLowerCase().contains(query);
     }).toList();
   }
 
@@ -110,6 +119,8 @@ class _MapScreenState extends State<MapScreen> {
     return Scaffold(
       key: _scaffoldKey,
       backgroundColor: Colors.white,
+      // 검색 키보드가 올라와도 지도/시트 레이아웃이 밀리지 않게 한다.
+      resizeToAvoidBottomInset: false,
       endDrawer: const ProfileDrawer(),
       drawerScrimColor: const Color(0x66000000),
       body: SafeArea(
@@ -122,6 +133,8 @@ class _MapScreenState extends State<MapScreen> {
               onCategorySelected: (index) =>
                   setState(() => _selectedCategory = index),
               onMenuTap: () => _scaffoldKey.currentState?.openEndDrawer(),
+              onSearchChanged: (query) =>
+                  setState(() => _searchQuery = query),
             ),
             Expanded(child: _buildMapArea()),
           ],

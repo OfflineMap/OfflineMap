@@ -6,7 +6,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/widgets/back_title_header.dart';
 import '../../data/models/survival_info.dart';
 import '../../data/repositories/survival_repository.dart';
-import 'geo_xy.dart';
+import '../../core/utils/geo_xy.dart';
 import 'widgets/category_map_pin.dart';
 
 /// 정보 등록 화면 (피그마 Frame 34, node 21:284)
@@ -486,7 +486,8 @@ class _InfoRegisterScreenState extends State<InfoRegisterScreen> {
       MapPinCategory.food => SurvivalInfoType.food,
       MapPinCategory.medicine => SurvivalInfoType.medicine,
       MapPinCategory.shelter => SurvivalInfoType.shelter,
-      MapPinCategory.danger => SurvivalInfoType.danger,
+      // SOS는 등록 화면 카테고리에 없지만 enum 매칭을 위해 danger로 처리한다.
+      MapPinCategory.danger || MapPinCategory.sos => SurvivalInfoType.danger,
     };
   }
 }

@@ -5,6 +5,7 @@ import '../../core/widgets/app_bottom_nav.dart';
 import '../../core/widgets/relink_header.dart';
 import '../../services/ai_rule_service.dart';
 import '../../services/disaster_rag_service.dart';
+import '../map/widgets/profile_drawer.dart';
 import '../nearby/nearby_screen.dart';
 import 'widgets/chat_bubbles.dart';
 
@@ -26,6 +27,7 @@ class AssistantScreen extends StatefulWidget {
 }
 
 class _AssistantScreenState extends State<AssistantScreen> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final AiRuleService _aiRuleService = const AiRuleService();
   final DisasterRagService _ragService = const DisasterRagService();
   final ScrollController _scrollController = ScrollController();
@@ -62,13 +64,18 @@ class _AssistantScreenState extends State<AssistantScreen> {
         : _bottomPanelHeight;
 
     return Scaffold(
+      key: _scaffoldKey,
       backgroundColor: Colors.white,
       resizeToAvoidBottomInset: false,
+      endDrawer: const ProfileDrawer(),
+      drawerScrimColor: const Color(0x66000000),
       body: SafeArea(
         bottom: false,
         child: Column(
           children: [
-            const RelinkHeader(),
+            RelinkHeader(
+              onMenuTap: () => _scaffoldKey.currentState?.openEndDrawer(),
+            ),
             Expanded(
               child: Stack(
                 children: [

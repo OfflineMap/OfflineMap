@@ -38,6 +38,7 @@ class _QrCreateScreenState extends ConsumerState<QrCreateScreen> {
 
   /// 권한을 요청한 뒤 첫 초대장을 만들고 갱신 타이머를 시작한다.
   Future<void> _createFirstInvite() async {
+    _countdownTimer?.cancel();
     final controller = ref.read(nearbyControllerProvider);
     await controller.requestPermissions();
     if (!mounted) return;
@@ -137,7 +138,33 @@ class _QrCreateScreenState extends ConsumerState<QrCreateScreen> {
                     ),
                     child: Center(
                       child: qrData == null
-                          ? const SizedBox.square(dimension: 274)
+                          ? SizedBox.square(
+                              dimension: 274,
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    ref
+                                            .watch(nearbyControllerProvider)
+                                            .lastError ??
+                                        'QR을 준비하고 있습니다...',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w500,
+                                      height: 1.4,
+                                      color: AppColors.textGuide,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 16),
+                                  TextButton(
+                                    onPressed: () =>
+                                        unawaited(_createFirstInvite()),
+                                    child: const Text('다시 시도'),
+                                  ),
+                                ],
+                              ),
+                            )
                           : Container(
                               color: Colors.white,
                               child: QrImageView(

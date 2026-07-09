@@ -1,3 +1,4 @@
+import '../../core/utils/geo_xy.dart';
 import '../../services/trust_score_service.dart';
 import '../local/local_survival_store.dart';
 import '../models/danger_info.dart';
@@ -32,6 +33,8 @@ class HiveSurvivalInfoExchangeSource implements SurvivalInfoExchangeSource {
           updatedAt:
               DateTime.tryParse(info.updatedAt)?.toUtc() ?? DateTime.now().toUtc(),
           sourceDeviceId: info.sourceDeviceId,
+          latitude: latLngFromXY(info.x, info.y).latitude,
+          longitude: latLngFromXY(info.x, info.y).longitude,
         ),
     ];
   }
@@ -62,14 +65,21 @@ class HiveSurvivalInfoExchangeSource implements SurvivalInfoExchangeSource {
     };
   }
 
-  /// wire 모델에는 좌표/상태 등의 필드가 없어 기존 값이나 기본값으로 채운다.
+  /// wire 모델에 없는 필드는 기존 값이나 기본값으로 채우고,
+  /// 좌표는 payload의 위경도를 정규화해 지도에 그대로 고정되게 한다.
   SurvivalInfo _toSurvivalInfo(wire.SurvivalInfoItem item, SurvivalInfo? existing) {
     final updatedAt = item.updatedAt.toUtc().toIso8601String();
     final id = item.id;
     final title = item.title;
     final description = item.description;
-    final x = existing?.x ?? 0.5;
-    final y = existing?.y ?? 0.5;
+    final latitude = item.latitude;
+    final longitude = item.longitude;
+    final (x, y) = latitude != null && longitude != null
+        ? (
+            xyFromLatLng(latitude, longitude).x,
+            xyFromLatLng(latitude, longitude).y,
+          )
+        : (existing?.x ?? 0.5, existing?.y ?? 0.5);
     final sourceDeviceId = item.sourceDeviceId;
     final createdAt = existing?.createdAt ?? updatedAt;
     final verificationCount = existing?.verificationCount ?? 1;
