@@ -1,131 +1,168 @@
-import 'dart:async';
-
+import '../../core/permissions/nearby_permission_service.dart';
+import '../models/nearby_survival_item.dart';
+import 'survival_info_exchange_source.dart';
 import '../../services/nearby_service.dart';
-import '../models/survival_info.dart';
-import '../sync/payload_codec.dart';
-import '../sync/sync_manager.dart';
 
-/// hello payload 수신 이벤트 (연결 검증용)
-class HelloEvent {
-  const HelloEvent({required this.endpointId, required this.senderDeviceId});
+abstract class NearbyRepositoryContract {
+  Stream<NearbyEvent> get events;
 
-  final String endpointId;
-  final String senderDeviceId;
-}
+  Future<NearbyPermissionSnapshot> checkPermissions();
 
-/// 동기화 payload 병합 완료 이벤트
-class SyncAppliedEvent {
-  const SyncAppliedEvent({
-    required this.endpointId,
-    required this.senderDeviceId,
-    required this.result,
-    required this.skippedItemCount,
+  Future<NearbyPermissionSnapshot> requestPermissions();
+
+  Future<bool> startAdvertising(String deviceName);
+
+  Future<bool> startDiscovery(String deviceName);
+
+  Future<void> stopAdvertising();
+
+  Future<void> stopDiscovery();
+
+  Future<void> stopAllEndpoints();
+
+  Future<void> disconnectFromEndpoint(String endpointId);
+
+  Future<bool> connect({
+    required String deviceName,
+    required String endpointId,
   });
 
-  final String endpointId;
-  final String senderDeviceId;
-  final SyncResult result;
-  final int skippedItemCount;
+  Future<void> sendHello({
+    required String endpointId,
+    required String senderDeviceId,
+  });
+
+  Future<void> sendExchangeRequest({
+    required String endpointId,
+    required String senderDeviceId,
+    required String senderName,
+  });
+
+  Future<void> sendExchangeResponse({
+    required String endpointId,
+    required String senderDeviceId,
+    required String senderName,
+    required bool accepted,
+  });
+
+  Future<void> sendSurvivalSync({
+    required String endpointId,
+    required String senderDeviceId,
+    required String senderName,
+  });
+
+  Future<void> mergeRemoteSurvivalItems(List<SurvivalInfoItem> items);
+
+  Future<void> dispose();
 }
 
-/// Nearby 연결과 payload 교환을 묶는 유스케이스 (docs/nearby-policy.md)
-/// 수신 payload를 decode해 SyncManager에 넘기고, 결과를 이벤트로 알린다.
-class NearbyRepository {
+class NearbyRepository implements NearbyRepositoryContract {
   NearbyRepository({
-    required this._nearby,
-    required this._codec,
-    required this._syncManager,
-    required this._deviceId,
-  }) {
-    _payloadSubscription = _nearby.onPayloadReceived.listen(_handlePayload);
+    NearbyService? nearbyService,
+    NearbyPermissionService? permissionService,
+    SurvivalInfoExchangeSource? survivalInfoSource,
+  }) : _nearbyService = nearbyService ?? NearbyService(),
+       _permissionService = permissionService ?? NearbyPermissionService(),
+       _survivalInfoSource =
+           survivalInfoSource ?? InMemorySurvivalInfoExchangeSource();
+
+  final NearbyService _nearbyService;
+  final NearbyPermissionService _permissionService;
+  final SurvivalInfoExchangeSource _survivalInfoSource;
+
+  @override
+  Stream<NearbyEvent> get events => _nearbyService.events;
+
+  @override
+  Future<NearbyPermissionSnapshot> checkPermissions() =>
+      _permissionService.check();
+
+  @override
+  Future<NearbyPermissionSnapshot> requestPermissions() =>
+      _permissionService.request();
+
+  @override
+  Future<bool> startAdvertising(String deviceName) =>
+      _nearbyService.startAdvertising(deviceName: deviceName);
+
+  @override
+  Future<bool> startDiscovery(String deviceName) =>
+      _nearbyService.startDiscovery(deviceName: deviceName);
+
+  @override
+  Future<void> stopAdvertising() => _nearbyService.stopAdvertising();
+
+  @override
+  Future<void> stopDiscovery() => _nearbyService.stopDiscovery();
+
+  @override
+  Future<void> stopAllEndpoints() => _nearbyService.stopAllEndpoints();
+
+  @override
+  Future<void> disconnectFromEndpoint(String endpointId) =>
+      _nearbyService.disconnectFromEndpoint(endpointId);
+
+  @override
+  Future<bool> connect({
+    required String deviceName,
+    required String endpointId,
+  }) => _nearbyService.requestConnection(
+    deviceName: deviceName,
+    endpointId: endpointId,
+  );
+
+  @override
+  Future<void> sendHello({
+    required String endpointId,
+    required String senderDeviceId,
+  }) => _nearbyService.sendHello(
+    endpointId: endpointId,
+    senderDeviceId: senderDeviceId,
+  );
+
+  @override
+  Future<void> sendExchangeRequest({
+    required String endpointId,
+    required String senderDeviceId,
+    required String senderName,
+  }) => _nearbyService.sendExchangeRequest(
+    endpointId: endpointId,
+    senderDeviceId: senderDeviceId,
+    senderName: senderName,
+  );
+
+  @override
+  Future<void> sendExchangeResponse({
+    required String endpointId,
+    required String senderDeviceId,
+    required String senderName,
+    required bool accepted,
+  }) => _nearbyService.sendExchangeResponse(
+    endpointId: endpointId,
+    senderDeviceId: senderDeviceId,
+    senderName: senderName,
+    accepted: accepted,
+  );
+
+  @override
+  Future<void> sendSurvivalSync({
+    required String endpointId,
+    required String senderDeviceId,
+    required String senderName,
+  }) async {
+    final items = await _survivalInfoSource.loadLocalItems();
+    await _nearbyService.sendSurvivalSync(
+      endpointId: endpointId,
+      senderDeviceId: senderDeviceId,
+      senderName: senderName,
+      items: items,
+    );
   }
 
-  final NearbyService _nearby;
-  final PayloadCodec _codec;
-  final SyncManager _syncManager;
-  final String _deviceId;
+  @override
+  Future<void> mergeRemoteSurvivalItems(List<SurvivalInfoItem> items) =>
+      _survivalInfoSource.mergeRemoteItems(items);
 
-  late final StreamSubscription<NearbyReceivedPayload> _payloadSubscription;
-
-  final _helloReceived = StreamController<HelloEvent>.broadcast();
-  final _syncApplied = StreamController<SyncAppliedEvent>.broadcast();
-  final _decodeErrors = StreamController<String>.broadcast();
-
-  // 연결 상태 이벤트는 서비스 스트림을 그대로 노출한다.
-  Stream<NearbyEndpoint> get onEndpointFound => _nearby.onEndpointFound;
-  Stream<String> get onEndpointLost => _nearby.onEndpointLost;
-  Stream<NearbyConnectionRequest> get onConnectionInitiated =>
-      _nearby.onConnectionInitiated;
-  Stream<NearbyConnectionEvent> get onConnectionResult =>
-      _nearby.onConnectionResult;
-  Stream<String> get onDisconnected => _nearby.onDisconnected;
-
-  Stream<HelloEvent> get onHelloReceived => _helloReceived.stream;
-  Stream<SyncAppliedEvent> get onSyncApplied => _syncApplied.stream;
-  Stream<String> get onDecodeError => _decodeErrors.stream;
-
-  Future<bool> startAdvertising() => _nearby.startAdvertising(_deviceId);
-
-  Future<void> stopAdvertising() => _nearby.stopAdvertising();
-
-  Future<bool> startDiscovery() => _nearby.startDiscovery(_deviceId);
-
-  Future<void> stopDiscovery() => _nearby.stopDiscovery();
-
-  Future<bool> requestConnection(String endpointId) =>
-      _nearby.requestConnection(_deviceId, endpointId);
-
-  Future<bool> acceptConnection(String endpointId) =>
-      _nearby.acceptConnection(endpointId);
-
-  Future<bool> rejectConnection(String endpointId) =>
-      _nearby.rejectConnection(endpointId);
-
-  Future<void> disconnect(String endpointId) => _nearby.disconnect(endpointId);
-
-  Future<void> stopAll() => _nearby.stopAll();
-
-  /// 연결 검증용 hello payload 전송 (docs/payload-spec.md)
-  Future<void> sendHello(String endpointId) =>
-      _nearby.sendString(endpointId, _codec.encodeHello(_deviceId));
-
-  /// 로컬 전체를 FULL_SYNC로 전송
-  Future<void> sendFullSync(String endpointId) {
-    final payload = _syncManager.buildFullSync(_deviceId);
-    return _nearby.sendString(endpointId, _codec.encodeSync(payload));
-  }
-
-  /// 변경된 item 하나를 STATUS_UPDATE로 전송
-  Future<void> sendStatusUpdate(String endpointId, SurvivalInfo changed) {
-    final payload = _syncManager.buildStatusUpdate(_deviceId, changed);
-    return _nearby.sendString(endpointId, _codec.encodeSync(payload));
-  }
-
-  Future<void> _handlePayload(NearbyReceivedPayload received) async {
-    switch (_codec.decode(received.raw)) {
-      case HelloDecoded(:final senderDeviceId):
-        _helloReceived.add(HelloEvent(
-          endpointId: received.endpointId,
-          senderDeviceId: senderDeviceId,
-        ));
-      case SyncDecoded(:final payload, :final skippedItemCount):
-        final result = await _syncManager.applyIncoming(payload);
-        _syncApplied.add(SyncAppliedEvent(
-          endpointId: received.endpointId,
-          senderDeviceId: payload.senderDeviceId,
-          result: result,
-          skippedItemCount: skippedItemCount,
-        ));
-      case DecodeFailure(:final reason):
-        // 잘못된 payload는 버리고 오류만 알린다 (docs/payload-spec.md)
-        _decodeErrors.add(reason);
-    }
-  }
-
-  void dispose() {
-    _payloadSubscription.cancel();
-    _helloReceived.close();
-    _syncApplied.close();
-    _decodeErrors.close();
-  }
+  @override
+  Future<void> dispose() => _nearbyService.dispose();
 }

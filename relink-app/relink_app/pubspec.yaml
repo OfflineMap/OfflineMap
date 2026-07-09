@@ -49,6 +49,7 @@ dependencies:
   flutter_map_mbtiles: ^1.0.4
   latlong2: ^0.9.1
   sqlite3_flutter_libs: ^0.5.42
+  device_info_plus: ^13.2.0
 
 dev_dependencies:
   flutter_test:

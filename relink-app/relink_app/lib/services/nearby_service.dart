@@ -4,169 +4,599 @@ import 'dart:typed_data';
 
 import 'package:nearby_connections/nearby_connections.dart';
 
-import '../core/constants/app_constants.dart';
+import '../data/models/nearby_survival_item.dart';
 
-/// 탐색된 주변 기기
+const relinkNearbyServiceId = 'org.relink.app.nearby';
+
 class NearbyEndpoint {
-  const NearbyEndpoint({required this.id, required this.name});
+  const NearbyEndpoint({
+    required this.id,
+    required this.name,
+    required this.serviceId,
+  });
 
   final String id;
   final String name;
+  final String serviceId;
 }
 
-/// 연결 수락/거절 대기 중인 요청
-class NearbyConnectionRequest {
-  const NearbyConnectionRequest({
+class HelloPayload {
+  const HelloPayload({
+    required this.senderDeviceId,
+    required this.sentAt,
+    required this.message,
+  });
+
+  static const type = 'HELLO';
+
+  final String senderDeviceId;
+  final DateTime sentAt;
+  final String message;
+
+  Map<String, Object> toJson() => {
+    'payloadType': type,
+    'senderDeviceId': senderDeviceId,
+    'sentAt': sentAt.toUtc().toIso8601String(),
+    'message': message,
+  };
+
+  String encode() => jsonEncode(toJson());
+
+  factory HelloPayload.fromJson(Map<String, dynamic> json) {
+    final payloadType = json['payloadType'];
+    final senderDeviceId = json['senderDeviceId'];
+    final sentAt = json['sentAt'];
+    final message = json['message'];
+
+    if (payloadType != type ||
+        senderDeviceId is! String ||
+        sentAt is! String ||
+        message is! String) {
+      throw const FormatException('invalid hello payload');
+    }
+
+    return HelloPayload(
+      senderDeviceId: senderDeviceId,
+      sentAt: DateTime.parse(sentAt).toUtc(),
+      message: message,
+    );
+  }
+}
+
+class ExchangeRequestPayload {
+  const ExchangeRequestPayload({
+    required this.senderDeviceId,
+    required this.senderName,
+    required this.sentAt,
+  });
+
+  static const type = 'EXCHANGE_REQUEST';
+
+  final String senderDeviceId;
+  final String senderName;
+  final DateTime sentAt;
+
+  Map<String, Object> toJson() => {
+    'payloadType': type,
+    'senderDeviceId': senderDeviceId,
+    'senderName': senderName,
+    'sentAt': sentAt.toUtc().toIso8601String(),
+  };
+
+  String encode() => jsonEncode(toJson());
+
+  factory ExchangeRequestPayload.fromJson(Map<String, dynamic> json) {
+    final payloadType = json['payloadType'];
+    final senderDeviceId = json['senderDeviceId'];
+    final senderName = json['senderName'];
+    final sentAt = json['sentAt'];
+
+    if (payloadType != type ||
+        senderDeviceId is! String ||
+        senderName is! String ||
+        sentAt is! String) {
+      throw const FormatException('invalid exchange request payload');
+    }
+
+    return ExchangeRequestPayload(
+      senderDeviceId: senderDeviceId,
+      senderName: senderName,
+      sentAt: DateTime.parse(sentAt).toUtc(),
+    );
+  }
+}
+
+class ExchangeResponsePayload {
+  const ExchangeResponsePayload({
+    required this.senderDeviceId,
+    required this.senderName,
+    required this.sentAt,
+    required this.accepted,
+  });
+
+  static const type = 'EXCHANGE_RESPONSE';
+
+  final String senderDeviceId;
+  final String senderName;
+  final DateTime sentAt;
+  final bool accepted;
+
+  Map<String, Object> toJson() => {
+    'payloadType': type,
+    'senderDeviceId': senderDeviceId,
+    'senderName': senderName,
+    'sentAt': sentAt.toUtc().toIso8601String(),
+    'accepted': accepted,
+  };
+
+  String encode() => jsonEncode(toJson());
+
+  factory ExchangeResponsePayload.fromJson(Map<String, dynamic> json) {
+    final payloadType = json['payloadType'];
+    final senderDeviceId = json['senderDeviceId'];
+    final senderName = json['senderName'];
+    final sentAt = json['sentAt'];
+    final accepted = json['accepted'];
+
+    if (payloadType != type ||
+        senderDeviceId is! String ||
+        senderName is! String ||
+        sentAt is! String ||
+        accepted is! bool) {
+      throw const FormatException('invalid exchange response payload');
+    }
+
+    return ExchangeResponsePayload(
+      senderDeviceId: senderDeviceId,
+      senderName: senderName,
+      sentAt: DateTime.parse(sentAt).toUtc(),
+      accepted: accepted,
+    );
+  }
+}
+
+class SurvivalSyncPayload {
+  const SurvivalSyncPayload({
+    required this.senderDeviceId,
+    required this.senderName,
+    required this.sentAt,
+    required this.items,
+  });
+
+  static const type = 'FULL_SYNC';
+
+  final String senderDeviceId;
+  final String senderName;
+  final DateTime sentAt;
+  final List<SurvivalInfoItem> items;
+
+  Map<String, Object> toJson() => {
+    'payloadType': type,
+    'senderDeviceId': senderDeviceId,
+    'senderName': senderName,
+    'sentAt': sentAt.toUtc().toIso8601String(),
+    'items': items.map((item) => item.toJson()).toList(growable: false),
+  };
+
+  String encode() => jsonEncode(toJson());
+
+  factory SurvivalSyncPayload.fromJson(Map<String, dynamic> json) {
+    final payloadType = json['payloadType'];
+    final senderDeviceId = json['senderDeviceId'];
+    final senderName = json['senderName'];
+    final sentAt = json['sentAt'];
+    final items = json['items'];
+
+    if (payloadType != type ||
+        senderDeviceId is! String ||
+        senderName is! String ||
+        sentAt is! String ||
+        items is! List) {
+      throw const FormatException('invalid survival sync payload');
+    }
+
+    return SurvivalSyncPayload(
+      senderDeviceId: senderDeviceId,
+      senderName: senderName,
+      sentAt: DateTime.parse(sentAt).toUtc(),
+      items: items
+          .map((item) {
+            if (item is! Map<String, dynamic>) {
+              throw const FormatException('invalid survival sync item');
+            }
+            return SurvivalInfoItem.fromJson(item);
+          })
+          .toList(growable: false),
+    );
+  }
+}
+
+class NearbyDecodedPayload {
+  const NearbyDecodedPayload({
     required this.endpointId,
-    required this.endpointName,
+    required this.text,
+    required this.json,
+    required this.hello,
+    required this.exchangeRequest,
+    required this.exchangeResponse,
+    required this.survivalSync,
+    required this.error,
   });
 
   final String endpointId;
-  final String endpointName;
+  final String? text;
+  final Map<String, dynamic>? json;
+  final HelloPayload? hello;
+  final ExchangeRequestPayload? exchangeRequest;
+  final ExchangeResponsePayload? exchangeResponse;
+  final SurvivalSyncPayload? survivalSync;
+  final String? error;
+
+  bool get isValidJson => json != null;
+
+  String? get payloadType => json?['payloadType'] as String?;
 }
 
-/// 연결 결과 이벤트
-class NearbyConnectionEvent {
-  const NearbyConnectionEvent({required this.endpointId, required this.connected});
+NearbyDecodedPayload decodeNearbyBytes(String endpointId, Uint8List? bytes) {
+  if (bytes == null || bytes.isEmpty) {
+    return NearbyDecodedPayload(
+      endpointId: endpointId,
+      text: null,
+      json: null,
+      hello: null,
+      exchangeRequest: null,
+      exchangeResponse: null,
+      survivalSync: null,
+      error: 'empty payload',
+    );
+  }
 
-  final String endpointId;
-  final bool connected;
+  String? text;
+  Map<String, dynamic>? decoded;
+
+  try {
+    text = utf8.decode(bytes);
+    final json = jsonDecode(text);
+    if (json is! Map<String, dynamic>) {
+      return NearbyDecodedPayload(
+        endpointId: endpointId,
+        text: text,
+        json: null,
+        hello: null,
+        exchangeRequest: null,
+        exchangeResponse: null,
+        survivalSync: null,
+        error: 'payload root is not an object',
+      );
+    }
+
+    decoded = json;
+    HelloPayload? hello;
+    ExchangeRequestPayload? exchangeRequest;
+    ExchangeResponsePayload? exchangeResponse;
+    SurvivalSyncPayload? survivalSync;
+
+    switch (decoded['payloadType']) {
+      case HelloPayload.type:
+        hello = HelloPayload.fromJson(decoded);
+        break;
+      case ExchangeRequestPayload.type:
+        exchangeRequest = ExchangeRequestPayload.fromJson(decoded);
+        break;
+      case ExchangeResponsePayload.type:
+        exchangeResponse = ExchangeResponsePayload.fromJson(decoded);
+        break;
+      case SurvivalSyncPayload.type:
+        survivalSync = SurvivalSyncPayload.fromJson(decoded);
+        break;
+    }
+
+    return NearbyDecodedPayload(
+      endpointId: endpointId,
+      text: text,
+      json: decoded,
+      hello: hello,
+      exchangeRequest: exchangeRequest,
+      exchangeResponse: exchangeResponse,
+      survivalSync: survivalSync,
+      error: null,
+    );
+  } on FormatException catch (error) {
+    return NearbyDecodedPayload(
+      endpointId: endpointId,
+      text: text,
+      json: decoded,
+      hello: null,
+      exchangeRequest: null,
+      exchangeResponse: null,
+      survivalSync: null,
+      error: error.message,
+    );
+  } on Object catch (error) {
+    return NearbyDecodedPayload(
+      endpointId: endpointId,
+      text: text,
+      json: decoded,
+      hello: null,
+      exchangeRequest: null,
+      exchangeResponse: null,
+      survivalSync: null,
+      error: error.toString(),
+    );
+  }
 }
 
-/// 수신한 문자열 payload
-class NearbyReceivedPayload {
-  const NearbyReceivedPayload({required this.endpointId, required this.raw});
-
-  final String endpointId;
-  final String raw;
+enum NearbyEventType {
+  endpointFound,
+  endpointLost,
+  connectionInitiated,
+  connectionResult,
+  disconnected,
+  payloadReceived,
+  payloadTransferUpdate,
+  log,
 }
 
-/// nearby_connections 래퍼 (docs/nearby-policy.md)
-/// MVP는 1:1 연결이므로 P2P_POINT_TO_POINT 전략을 쓴다.
-/// UI는 스트림을 구독하고, 수락/전송은 메서드로 호출한다.
+class NearbyEvent {
+  const NearbyEvent({
+    required this.type,
+    this.endpoint,
+    this.endpointId,
+    this.connectionInfo,
+    this.status,
+    this.payload,
+    this.transferUpdate,
+    this.message,
+  });
+
+  final NearbyEventType type;
+  final NearbyEndpoint? endpoint;
+  final String? endpointId;
+  final ConnectionInfo? connectionInfo;
+  final Status? status;
+  final NearbyDecodedPayload? payload;
+  final PayloadTransferUpdate? transferUpdate;
+  final String? message;
+}
+
 class NearbyService {
   NearbyService({Nearby? nearby}) : _nearby = nearby ?? Nearby();
 
   final Nearby _nearby;
-  static const Strategy _strategy = Strategy.P2P_POINT_TO_POINT;
+  final _events = StreamController<NearbyEvent>.broadcast();
 
-  final _endpointFound = StreamController<NearbyEndpoint>.broadcast();
-  final _endpointLost = StreamController<String>.broadcast();
-  final _connectionInitiated =
-      StreamController<NearbyConnectionRequest>.broadcast();
-  final _connectionResult = StreamController<NearbyConnectionEvent>.broadcast();
-  final _disconnected = StreamController<String>.broadcast();
-  final _payloadReceived = StreamController<NearbyReceivedPayload>.broadcast();
+  Stream<NearbyEvent> get events => _events.stream;
 
-  Stream<NearbyEndpoint> get onEndpointFound => _endpointFound.stream;
-  Stream<String> get onEndpointLost => _endpointLost.stream;
-  Stream<NearbyConnectionRequest> get onConnectionInitiated =>
-      _connectionInitiated.stream;
-  Stream<NearbyConnectionEvent> get onConnectionResult =>
-      _connectionResult.stream;
-  Stream<String> get onDisconnected => _disconnected.stream;
-  Stream<NearbyReceivedPayload> get onPayloadReceived =>
-      _payloadReceived.stream;
-
-  Future<bool> startAdvertising(String nickname) {
-    return _nearby.startAdvertising(
-      nickname,
-      _strategy,
-      serviceId: AppConstants.nearbyServiceId,
-      onConnectionInitiated: _handleConnectionInitiated,
-      onConnectionResult: _handleConnectionResult,
-      onDisconnected: _disconnected.add,
-    );
+  Future<bool> startAdvertising({
+    required String deviceName,
+    Strategy strategy = Strategy.P2P_CLUSTER,
+  }) async {
+    try {
+      final started = await _nearby.startAdvertising(
+        deviceName,
+        strategy,
+        serviceId: relinkNearbyServiceId,
+        onConnectionInitiated: _handleConnectionInitiated,
+        onConnectionResult: _handleConnectionResult,
+        onDisconnected: _handleDisconnected,
+      );
+      _log(started ? 'advertising started' : 'advertising did not start');
+      return started;
+    } on Object catch (error) {
+      _log('advertising failed: $error');
+      return false;
+    }
   }
 
-  Future<void> stopAdvertising() => _nearby.stopAdvertising();
-
-  Future<bool> startDiscovery(String nickname) {
-    return _nearby.startDiscovery(
-      nickname,
-      _strategy,
-      serviceId: AppConstants.nearbyServiceId,
-      onEndpointFound: (endpointId, endpointName, serviceId) {
-        _endpointFound.add(NearbyEndpoint(id: endpointId, name: endpointName));
-      },
-      onEndpointLost: (endpointId) {
-        if (endpointId != null) _endpointLost.add(endpointId);
-      },
-    );
+  Future<bool> startDiscovery({
+    required String deviceName,
+    Strategy strategy = Strategy.P2P_CLUSTER,
+  }) async {
+    try {
+      final started = await _nearby.startDiscovery(
+        deviceName,
+        strategy,
+        serviceId: relinkNearbyServiceId,
+        onEndpointFound: (endpointId, endpointName, serviceId) {
+          _events.add(
+            NearbyEvent(
+              type: NearbyEventType.endpointFound,
+              endpoint: NearbyEndpoint(
+                id: endpointId,
+                name: endpointName,
+                serviceId: serviceId,
+              ),
+            ),
+          );
+        },
+        onEndpointLost: (endpointId) {
+          _events.add(
+            NearbyEvent(
+              type: NearbyEventType.endpointLost,
+              endpointId: endpointId,
+            ),
+          );
+        },
+      );
+      _log(started ? 'discovery started' : 'discovery did not start');
+      return started;
+    } on Object catch (error) {
+      _log('discovery failed: $error');
+      return false;
+    }
   }
 
-  Future<void> stopDiscovery() => _nearby.stopDiscovery();
-
-  /// discoverer가 발견한 endpoint에 연결을 요청한다.
-  Future<bool> requestConnection(String nickname, String endpointId) {
-    return _nearby.requestConnection(
-      nickname,
-      endpointId,
-      onConnectionInitiated: _handleConnectionInitiated,
-      onConnectionResult: _handleConnectionResult,
-      onDisconnected: _disconnected.add,
-    );
-  }
-
-  /// onConnectionInitiated 이벤트에서 사용자가 수락을 누르면 호출한다.
-  Future<bool> acceptConnection(String endpointId) {
-    return _nearby.acceptConnection(
-      endpointId,
-      onPayLoadRecieved: (endpointId, payload) {
-        final bytes = payload.bytes;
-        if (payload.type != PayloadType.BYTES || bytes == null) return;
-        _payloadReceived.add(NearbyReceivedPayload(
-          endpointId: endpointId,
-          raw: utf8.decode(bytes, allowMalformed: true),
-        ));
-      },
-    );
-  }
-
-  Future<bool> rejectConnection(String endpointId) =>
-      _nearby.rejectConnection(endpointId);
-
-  /// JSON 문자열 payload 전송. 한글이 포함되므로 utf8로 인코딩한다.
-  Future<void> sendString(String endpointId, String raw) {
-    return _nearby.sendBytesPayload(
-      endpointId,
-      Uint8List.fromList(utf8.encode(raw)),
-    );
-  }
-
-  Future<void> disconnect(String endpointId) =>
-      _nearby.disconnectFromEndpoint(endpointId);
-
-  /// advertise/discover/연결을 모두 정리한다.
-  Future<void> stopAll() async {
+  Future<void> stopAdvertising() async {
     await _nearby.stopAdvertising();
+    _log('advertising stopped');
+  }
+
+  Future<void> stopDiscovery() async {
     await _nearby.stopDiscovery();
+    _log('discovery stopped');
+  }
+
+  Future<void> stopAllEndpoints() async {
     await _nearby.stopAllEndpoints();
+    _log('all endpoints stopped');
+  }
+
+  Future<void> disconnectFromEndpoint(String endpointId) async {
+    await _nearby.disconnectFromEndpoint(endpointId);
+    _log('endpoint disconnected: $endpointId');
+  }
+
+  Future<bool> requestConnection({
+    required String deviceName,
+    required String endpointId,
+  }) async {
+    try {
+      final requested = await _nearby.requestConnection(
+        deviceName,
+        endpointId,
+        onConnectionInitiated: _handleConnectionInitiated,
+        onConnectionResult: _handleConnectionResult,
+        onDisconnected: _handleDisconnected,
+      );
+      _log(requested ? 'connection requested' : 'connection request failed');
+      return requested;
+    } on Object catch (error) {
+      _log('connection request failed: $error');
+      return false;
+    }
+  }
+
+  Future<void> sendHello({
+    required String endpointId,
+    required String senderDeviceId,
+  }) {
+    final payload = HelloPayload(
+      senderDeviceId: senderDeviceId,
+      sentAt: DateTime.now().toUtc(),
+      message: 'hello from RE:LINK',
+    );
+    return sendText(endpointId: endpointId, text: payload.encode());
+  }
+
+  Future<void> sendExchangeRequest({
+    required String endpointId,
+    required String senderDeviceId,
+    required String senderName,
+  }) {
+    final payload = ExchangeRequestPayload(
+      senderDeviceId: senderDeviceId,
+      senderName: senderName,
+      sentAt: DateTime.now().toUtc(),
+    );
+    return sendText(endpointId: endpointId, text: payload.encode());
+  }
+
+  Future<void> sendExchangeResponse({
+    required String endpointId,
+    required String senderDeviceId,
+    required String senderName,
+    required bool accepted,
+  }) {
+    final payload = ExchangeResponsePayload(
+      senderDeviceId: senderDeviceId,
+      senderName: senderName,
+      sentAt: DateTime.now().toUtc(),
+      accepted: accepted,
+    );
+    return sendText(endpointId: endpointId, text: payload.encode());
+  }
+
+  Future<void> sendSurvivalSync({
+    required String endpointId,
+    required String senderDeviceId,
+    required String senderName,
+    required List<SurvivalInfoItem> items,
+  }) {
+    final payload = SurvivalSyncPayload(
+      senderDeviceId: senderDeviceId,
+      senderName: senderName,
+      sentAt: DateTime.now().toUtc(),
+      items: items,
+    );
+    return sendText(endpointId: endpointId, text: payload.encode());
+  }
+
+  Future<void> sendText({
+    required String endpointId,
+    required String text,
+  }) async {
+    final bytes = Uint8List.fromList(utf8.encode(text));
+    await _nearby.sendBytesPayload(endpointId, bytes);
+    _log('sent ${bytes.length} bytes');
+  }
+
+  Future<void> dispose() async {
+    await _nearby.stopAllEndpoints();
+    await _events.close();
   }
 
   void _handleConnectionInitiated(
     String endpointId,
     ConnectionInfo connectionInfo,
   ) {
-    _connectionInitiated.add(NearbyConnectionRequest(
-      endpointId: endpointId,
-      endpointName: connectionInfo.endpointName,
-    ));
+    _events.add(
+      NearbyEvent(
+        type: NearbyEventType.connectionInitiated,
+        endpointId: endpointId,
+        connectionInfo: connectionInfo,
+      ),
+    );
+    _acceptConnection(endpointId);
+  }
+
+  Future<void> _acceptConnection(String endpointId) async {
+    try {
+      final accepted = await _nearby.acceptConnection(
+        endpointId,
+        onPayLoadRecieved: (payloadEndpointId, payload) {
+          _events.add(
+            NearbyEvent(
+              type: NearbyEventType.payloadReceived,
+              endpointId: payloadEndpointId,
+              payload: decodeNearbyBytes(payloadEndpointId, payload.bytes),
+            ),
+          );
+        },
+        onPayloadTransferUpdate: (payloadEndpointId, update) {
+          _events.add(
+            NearbyEvent(
+              type: NearbyEventType.payloadTransferUpdate,
+              endpointId: payloadEndpointId,
+              transferUpdate: update,
+            ),
+          );
+        },
+      );
+      _log(accepted ? 'connection accepted' : 'connection accept failed');
+    } on Object catch (error) {
+      _log('connection accept failed: $error');
+    }
   }
 
   void _handleConnectionResult(String endpointId, Status status) {
-    _connectionResult.add(NearbyConnectionEvent(
-      endpointId: endpointId,
-      connected: status == Status.CONNECTED,
-    ));
+    _events.add(
+      NearbyEvent(
+        type: NearbyEventType.connectionResult,
+        endpointId: endpointId,
+        status: status,
+      ),
+    );
+    _log('connection result: ${status.name}');
   }
 
-  void dispose() {
-    _endpointFound.close();
-    _endpointLost.close();
-    _connectionInitiated.close();
-    _connectionResult.close();
-    _disconnected.close();
-    _payloadReceived.close();
+  void _handleDisconnected(String endpointId) {
+    _events.add(
+      NearbyEvent(type: NearbyEventType.disconnected, endpointId: endpointId),
+    );
+    _log('disconnected: $endpointId');
+  }
+
+  void _log(String message) {
+    _events.add(NearbyEvent(type: NearbyEventType.log, message: message));
   }
 }
